@@ -46,6 +46,11 @@ export function createHandler(env, requestFetch = fetch) {
     return Array.isArray(rows) && rows.length === 1;
   }
 
+  function fail(stage, details = {}) {
+    console.warn(JSON.stringify({ event: 'tiktok_oauth_failure', stage, ...details }));
+    return callbackResult('failed');
+  }
+
   return async function handle(request) {
     if (env('SUPABASE_URL') !== projectUrl) return json({ status: 'unavailable' }, 503);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -101,7 +106,9 @@ export function createHandler(env, requestFetch = fetch) {
     if (request.method !== 'GET') return json({ status: 'method_not_allowed' }, 405);
     const nonce = url.searchParams.get('state');
     const authCode = url.searchParams.get('auth_code');
-    if (!secret || !statePattern.test(nonce || '')) return callbackResult('failed');
+    if (!secret || !statePattern.test(nonce || '')) return fail('configuration_or_state');
+
+    let stage = 'state_lookup';
 
     try {
       const query = new URLSearchParams({
@@ -110,20 +117,32 @@ export function createHandler(env, requestFetch = fetch) {
       const rows = await read(states + '?' + query, {
         method: 'DELETE', headers: { ...serviceHeaders, Prefer: 'return=representation' },
       });
-      if (rows.length !== 1 || !authCode || authCode.length > 2048 ||
-          !await isActiveAdmin(rows[0].admin_id, serviceHeaders)) return callbackResult('failed');
+      if (rows.length !== 1) return fail('state_expired_or_used');
+      if (!authCode || authCode.length > 2048) return fail('missing_or_invalid_code');
+      stage = 'admin_check';
+      if (!await isActiveAdmin(rows[0].admin_id, serviceHeaders)) return fail('admin_check');
 
-      const result = await read(tokenUrl, {
+      stage = 'token_exchange';
+      const response = await requestFetch(tokenUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
+        redirect: 'error', signal: AbortSignal.timeout(10000),
         body: JSON.stringify({ app_id: appId, secret, auth_code: authCode, return_advertiser_ids: true }),
       });
+      const result = await response.json().catch(() => null);
+      const code = Number.isSafeInteger(result?.code) ? result.code : null;
+      const subcode = /^[A-Z][A-Z0-9_]{0,79}$/.test(result?.subcode || '') ? result.subcode : null;
+      if (!response.ok || code !== 0) {
+        return fail('provider_response', { httpStatus: response.status, code, subcode });
+      }
       const token = result?.data?.access_token;
       const ids = result?.data?.advertiser_ids;
-      if (result?.code !== 0 || typeof token !== 'string' || !token || !Array.isArray(ids) ||
-          !ids.length || !ids.every(id => typeof id === 'string' && /^\d{5,32}$/.test(id))) {
-        return callbackResult('failed');
+      if (typeof token !== 'string' || !token) return fail('missing_access_token');
+      if (!Array.isArray(ids) || !ids.length) return fail('no_advertiser_accounts');
+      if (!ids.every(id => typeof id === 'string' && /^\d{5,32}$/.test(id))) {
+        return fail('unexpected_advertiser_ids');
       }
 
+      stage = 'store_connection';
       await read(projectUrl + '/rest/v1/rpc/test_store_tiktok_connection', {
         method: 'POST',
         headers: { ...serviceHeaders, Prefer: 'return=minimal' },
@@ -131,7 +150,7 @@ export function createHandler(env, requestFetch = fetch) {
       });
       return callbackResult('authorized');
     } catch {
-      return callbackResult('failed');
+      return fail(stage);
     }
   };
 }

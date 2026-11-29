@@ -875,20 +875,55 @@ function epInstall(){
  '#admin.ep-performance> :not(#pawEmployeeTabs):not(#pawEmployeePerformance){display:none!important}#pawEmployeePerformance[hidden],#pawEmployeeTabs[hidden]{display:none!important}.ep-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.ep-button{border:1px solid #dce5f2;background:white;color:#17396d;border-radius:10px;padding:9px 14px;font:inherit;font-weight:700;cursor:pointer}.ep-button.active{background:#17396d;color:white;border-color:#17396d}#pawEmployeePerformance{min-width:0;color:#17345e}.ep-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:14px 0}.ep-head h1{color:#15396f;margin:0}.ep-head p{font-size:12px;color:#61728b;margin:5px 0}.ep-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:12px 0}.ep-filters label{display:grid;gap:5px;font-size:12px;color:#526785;flex:1;min-width:120px}.ep-filters input,.ep-filters select{width:100%;min-width:0;box-sizing:border-box}.ep-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.ep-kpi{border-radius:13px;padding:14px;min-width:0;overflow-wrap:anywhere}.ep-kpi small{display:block;font-size:12px;line-height:1.4}.ep-kpi strong{display:block;font-size:clamp(19px,3vw,29px);margin-top:7px}.ep-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;margin:12px 0;align-items:start}.ep-panel{background:#fff;border:1px solid #e0e7f0;border-radius:15px;padding:16px;min-width:0}.ep-panel h2{font-size:17px;margin:0 0 12px}.ep-bars{display:grid;gap:12px}.ep-barbtn{display:block;width:100%;text-align:start;border:0;background:none;color:#17345e;font:inherit;cursor:pointer;padding:4px 0}.ep-barlabel{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:5px;font-size:13px}.ep-track{height:10px;background:#edf1f6;border-radius:20px;overflow:hidden}.ep-fill{height:100%;border-radius:20px}.ep-detail-head{display:flex;align-items:center;gap:10px;margin:0 0 12px}.ep-avatar{border-radius:50%;width:42px;height:42px;display:grid;place-items:center;font-weight:800;background:#e6edff;color:#3159a5;flex:none}.ep-detail-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #edf0f5;font-size:13px}.ep-detail-row span{color:#5e708a}.ep-detail-row b{text-align:end;overflow-wrap:anywhere}.ep-tablewrap{overflow-x:auto}.ep-table{width:100%;border-collapse:collapse;min-width:700px}.ep-table th,.ep-table td{padding:10px;text-align:start;white-space:nowrap;border-bottom:1px solid #e5ebf3;font-size:12px}.ep-table th{color:#526785}.ep-table button{font:inherit;border:0;background:none;color:#2459af;font-weight:700;cursor:pointer;padding:0}.ep-note{font-size:12px;line-height:1.6;color:#61728b}.ep-empty{padding:18px;text-align:center;color:#61728b}.ep-progress{margin-top:12px}.ep-error{color:#a42c39}.ep-table tr.selected{background:#f0f5ff}@media(max-width:850px){.ep-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ep-layout{grid-template-columns:1fr}.ep-panel{padding:12px}.ep-kpi{padding:10px}.ep-filters label{min-width:110px}.ep-head h1{font-size:20px}}';
  document.head.appendChild(style);
 }
-function renderTikTokConnection(tabs, isAdmin){
+let tikTokStatus='loading',tikTokLoading=false,tikTokChecked=false,tikTokStarting=false,tikTokOutcome='';
+const tikTokRequest=action=>window.PAWAPP_AUTH.client.functions.invoke('concierge-tiktok-callback-test',{body:{action}});
+function renderTikTokConnection(tabs,isAdmin){
  let card=el('pawTikTokConnection');
  if(!isAdmin){card?.remove();return;}
  if(!card){
-  card=document.createElement('section');card.id='pawTikTokConnection';card.className='card ep-panel';
-  card.innerHTML='<h2>TikTok</h2><p class="ep-note" data-tiktok-status></p><button type="button" class="ep-button active" aria-controls="pawTikTokSetup" aria-expanded="false"></button><div id="pawTikTokSetup" hidden><p class="ep-note"></p><a href="https://business-api.tiktok.com/portal/apps" target="_blank" rel="noopener noreferrer"></a></div>';
+  card=document.createElement('section');
+  card.id='pawTikTokConnection';card.className='card ep-panel';
+  card.innerHTML='<h2>TikTok</h2><p class="ep-note" role="status"></p><button type="button" class="ep-button active"></button>';
   tabs.after(card);
-  const button=card.querySelector('button'),setup=card.querySelector('#pawTikTokSetup');
-  button.onclick=()=>{setup.hidden=!setup.hidden;button.setAttribute('aria-expanded',String(!setup.hidden));};
+  card.querySelector('button').onclick=async()=>{
+   if(tikTokStarting||!epAdmin())return;
+   tikTokStarting=true;tikTokOutcome='';
+   renderTikTokConnection(tabs,true);
+   try{
+    const {data,error}=await tikTokRequest('start');
+    if(error)throw error;
+    if(data?.status==='credentials_required'){tikTokStatus='credentials_required';return;}
+    const url=new URL(data?.url);
+    if(url.origin!=='https://business-api.tiktok.com'||url.pathname!=='/portal/auth')throw Error('Invalid TikTok authorization URL');
+    window.location.assign(url.href);
+   }catch{tikTokOutcome='failed';}
+   finally{tikTokStarting=false;renderTikTokConnection(tabs,epAdmin());}
+  };
  }
- card.querySelector('[data-tiktok-status]').textContent=t('التطبيق معتمد · بانتظار تفويض حساب الإعلانات على TEST','App approved · TEST advertiser authorization pending');
- card.querySelector('button').textContent=t('ربط TikTok','Connect TikTok');
- card.querySelector('#pawTikTokSetup p').textContent=t('افتحي PawApp CRM في بوابة TikTok. من Basic Information، نحتاج صلاحيات الإعلانات المعتمدة ورابط Advertiser authorization URL حتى نكمّل الربط.','Open PawApp CRM in the TikTok portal. In Basic Information, find the approved ads permissions and the Advertiser authorization URL to continue setup.');
- card.querySelector('a').textContent=t('فتح تطبيقاتي في TikTok','Open My Apps in TikTok');
+ const labels={
+  loading:t('جاري فحص إعداد الربط…','Checking connection setup…'),
+  ready:t('التطبيق معتمد · جاهز لتفويض حساب الإعلانات على TEST','App approved · ready to authorize the ad account on TEST'),
+  credentials_required:t('بانتظار مفتاح التطبيق في أسرار TEST','Waiting for the app secret on TEST'),
+  authorized:t('تم تفويض حساب الإعلانات · جلب التقارير بانتظار الاختبار','Ad account authorized · reporting still needs verification'),
+  unavailable:t('تعذّر فحص حالة الربط. جربي زر الربط مرة ثانية.','Could not check connection status. Try the connect button again.')
+ };
+ card.querySelector('p').textContent=tikTokOutcome==='failed'
+  ? t('تعذّر إكمال تفويض TikTok. تقدرين تجربين الربط مرة ثانية.','TikTok authorization could not be completed. You can try connecting again.')
+  : labels[tikTokStatus];
+ const button=card.querySelector('button');
+ button.textContent=tikTokStarting?t('جاري فتح TikTok…','Opening TikTok…')
+  :tikTokStatus==='authorized'?t('إعادة ربط TikTok','Reconnect TikTok'):t('ربط TikTok','Connect TikTok');
+ button.disabled=tikTokStarting||tikTokStatus==='loading';
+ if(!tikTokChecked&&!tikTokLoading&&el('admin')?.classList.contains('active')&&epTab==='settings'){
+  tikTokLoading=true;
+  void (async()=>{
+   try{
+    const {data,error}=await tikTokRequest('status');
+    tikTokStatus=error||!['ready','authorized','credentials_required'].includes(data?.status)?'unavailable':data.status;
+   }catch{tikTokStatus='unavailable';}
+   finally{tikTokChecked=true;tikTokLoading=false;renderTikTokConnection(tabs,epAdmin());}
+  })();
+ }
 }
 function renderEmployeePerformance(){
  epInstall();const host=el('admin'),tabs=el('pawEmployeeTabs'),pane=el('pawEmployeePerformance');if(!host||!tabs||!pane)return;
@@ -1357,7 +1392,16 @@ window.showPage=async function(id){if(id==='admin'&&!window.pawIsAdmin()){toast(
  }
  if(id==='reports')renderSmartReports();if(id==='admin')renderEmployeePerformance();if(id==='dashboard')renderDashboard();if(id==='providers')renderProviders();if(id==='cases')renderCases();if(id==='followups')renderFollowups();
 };
-setup();calInstall();epInstall();srInstall();await refresh();if(typeof fillProviders==='function')fillProviders();if(typeof fillStaff==='function')fillStaff();window.PAW_FINANCE_READY=true;window.PAW_FINANCE_VERSION='finance-v3';
+setup();calInstall();epInstall();srInstall();await refresh();
+const callbackPage=new URL(window.location.href);
+const callbackOutcome=callbackPage.searchParams.get('tiktok');
+if(epAdmin()&&['authorized','failed'].includes(callbackOutcome)){
+ tikTokOutcome=callbackOutcome;epTab='settings';
+ callbackPage.searchParams.delete('tiktok');if(callbackPage.hash==='#admin')callbackPage.hash='';
+ window.history.replaceState(window.history.state,'',callbackPage);
+ await legacyShowPage('admin');renderEmployeePerformance();
+}
+if(typeof fillProviders==='function')fillProviders();if(typeof fillStaff==='function')fillStaff();window.PAW_FINANCE_READY=true;window.PAW_FINANCE_VERSION='finance-v3';
 try {
  window.PawDashboardAssistant?.({
   allowed:()=>srAllowed()&&!!window.PAWAPP_AUTH?.session,

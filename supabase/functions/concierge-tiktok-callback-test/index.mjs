@@ -21,7 +21,15 @@ function json(data, status = 200) {
   });
 }
 
-function callbackResult(status) {
+function callbackResult(status, direct = false) {
+  if (direct) {
+    const message = status === 'authorized'
+      ? 'تم تفويض حساب إعلانات Paw App على TEST. تقدرين تسكرين هالصفحة. / Paw App ad account authorized on TEST. You can close this page.'
+      : 'تعذّر التفويض. تأكدي إن حساب إعلانات Paw App هو الحساب الوحيد المحدد. / Authorization failed. Make sure Paw App is the only selected ad account.';
+    return new Response(message, { status: status === 'authorized' ? 200 : 400,
+      headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
   return new Response(null, { status: 303, headers: { ...headers, Location: dashboard + '?tiktok=' + status + '#admin' } });
 }
 
@@ -46,9 +54,9 @@ export function createHandler(env, requestFetch = fetch) {
     return Array.isArray(rows) && rows.length === 1;
   }
 
-  function fail(stage, details = {}) {
+  function fail(stage, details = {}, direct = false) {
     console.warn(JSON.stringify({ event: 'tiktok_oauth_failure', stage, ...details }));
-    return callbackResult('failed');
+    return callbackResult('failed', direct);
   }
 
   return async function handle(request) {
@@ -104,23 +112,30 @@ export function createHandler(env, requestFetch = fetch) {
     }
 
     if (request.method !== 'GET') return json({ status: 'method_not_allowed' }, 405);
-    const nonce = url.searchParams.get('state');
+    const state = url.searchParams.get('state') || '';
+    const direct = state.startsWith('invite.');
+    const nonce = direct ? state.slice('invite.'.length) : state;
     const authCode = url.searchParams.get('auth_code');
-    if (!secret || !statePattern.test(nonce || '')) return fail('configuration_or_state');
+    const reject = (stage, details) => fail(stage, details, direct);
+    if (!secret || !statePattern.test(nonce)) return reject('configuration_or_state');
 
     let stage = 'state_lookup';
 
     try {
       const query = new URLSearchParams({
-        nonce: 'eq.' + nonce, expires_at: 'gt.' + new Date().toISOString(), select: 'admin_id',
+        nonce: 'eq.' + nonce, expires_at: 'gt.' + new Date().toISOString(),
+        select: direct ? 'advertiser_id' : 'admin_id',
       });
-      const rows = await read(states + '?' + query, {
+      const stateUrl = direct ? projectUrl + '/rest/v1/test_tiktok_invites' : states;
+      const rows = await read(stateUrl + '?' + query, {
         method: 'DELETE', headers: { ...serviceHeaders, Prefer: 'return=representation' },
       });
-      if (rows.length !== 1) return fail('state_expired_or_used');
-      if (!authCode || authCode.length > 2048) return fail('missing_or_invalid_code');
-      stage = 'admin_check';
-      if (!await isActiveAdmin(rows[0].admin_id, serviceHeaders)) return fail('admin_check');
+      if (rows.length !== 1) return reject('state_expired_or_used');
+      if (!authCode || authCode.length > 2048) return reject('missing_or_invalid_code');
+      if (!direct) {
+        stage = 'admin_check';
+        if (!await isActiveAdmin(rows[0].admin_id, serviceHeaders)) return reject('admin_check');
+      }
 
       stage = 'token_exchange';
       const response = await requestFetch(tokenUrl, {
@@ -132,25 +147,30 @@ export function createHandler(env, requestFetch = fetch) {
       const code = Number.isSafeInteger(result?.code) ? result.code : null;
       const subcode = /^[A-Z][A-Z0-9_]{0,79}$/.test(result?.subcode || '') ? result.subcode : null;
       if (!response.ok || code !== 0) {
-        return fail('provider_response', { httpStatus: response.status, code, subcode });
+        return reject('provider_response', { httpStatus: response.status, code, subcode });
       }
       const token = result?.data?.access_token;
       const ids = result?.data?.advertiser_ids;
-      if (typeof token !== 'string' || !token) return fail('missing_access_token');
-      if (!Array.isArray(ids) || !ids.length) return fail('no_advertiser_accounts');
+      if (typeof token !== 'string' || !token) return reject('missing_access_token');
+      if (!Array.isArray(ids) || !ids.length) return reject('no_advertiser_accounts');
       if (!ids.every(id => typeof id === 'string' && /^\d{5,32}$/.test(id))) {
-        return fail('unexpected_advertiser_ids');
+        return reject('unexpected_advertiser_ids');
+      }
+
+      const uniqueIds = [...new Set(ids)];
+      if (direct && (uniqueIds.length !== 1 || uniqueIds[0] !== rows[0].advertiser_id)) {
+        return reject('wrong_advertiser_account');
       }
 
       stage = 'store_connection';
       await read(projectUrl + '/rest/v1/rpc/test_store_tiktok_connection', {
         method: 'POST',
         headers: { ...serviceHeaders, Prefer: 'return=minimal' },
-        body: JSON.stringify({ token, advertisers: [...new Set(ids)] }),
+        body: JSON.stringify({ token, advertisers: uniqueIds }),
       });
-      return callbackResult('authorized');
+      return callbackResult('authorized', direct);
     } catch {
-      return fail(stage);
+      return reject(stage);
     }
   };
 }

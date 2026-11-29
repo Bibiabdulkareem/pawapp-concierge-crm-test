@@ -4,6 +4,7 @@ const appId = '7712760245782839303';
 const origin = 'https://bibiabdulkareem.github.io';
 const dashboard = origin + '/pawapp-concierge-crm-test/';
 const tokenUrl = 'https://business-api.tiktok.com/open_api/v2.0/oauth2/access_token/';
+const directTokenUrl = 'https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/';
 const statePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const headers = {
   'Cache-Control': 'no-store',
@@ -21,11 +22,17 @@ function json(data, status = 200) {
   });
 }
 
-function callbackResult(status, direct = false) {
+function callbackResult(status, direct = false, stage = '') {
   if (direct) {
+    const messages = {
+      wrong_advertiser_account: 'اختاري حساب إعلانات Paw App فقط. / Select only the Paw App ad account.',
+      state_expired_or_used: 'رابط التفويض انتهى أو استُخدم. / This authorization link expired or was already used.',
+      provider_response: 'TikTok رفض طلب إكمال التفويض. / TikTok rejected the token request.',
+      no_advertiser_accounts: 'TikTok ما رجّع حساب إعلانات مفوّض. / TikTok returned no authorized ad account.',
+    };
     const message = status === 'authorized'
       ? 'تم تفويض حساب إعلانات Paw App على TEST. تقدرين تسكرين هالصفحة. / Paw App ad account authorized on TEST. You can close this page.'
-      : 'تعذّر التفويض. تأكدي إن حساب إعلانات Paw App هو الحساب الوحيد المحدد. / Authorization failed. Make sure Paw App is the only selected ad account.';
+      : messages[stage] || 'تعذّر إكمال التفويض. / Authorization could not be completed.';
     return new Response(message, { status: status === 'authorized' ? 200 : 400,
       headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
     });
@@ -56,7 +63,7 @@ export function createHandler(env, requestFetch = fetch) {
 
   function fail(stage, details = {}, direct = false) {
     console.warn(JSON.stringify({ event: 'tiktok_oauth_failure', stage, ...details }));
-    return callbackResult('failed', direct);
+    return callbackResult('failed', direct, stage);
   }
 
   return async function handle(request) {
@@ -138,8 +145,8 @@ export function createHandler(env, requestFetch = fetch) {
       }
 
       stage = 'token_exchange';
-      const response = await requestFetch(tokenUrl, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const response = await requestFetch(direct ? directTokenUrl : tokenUrl, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         redirect: 'error', signal: AbortSignal.timeout(10000),
         body: JSON.stringify({ app_id: appId, secret, auth_code: authCode, return_advertiser_ids: true }),
       });

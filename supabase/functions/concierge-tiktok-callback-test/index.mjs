@@ -1,0 +1,139 @@
+const projectUrl = 'https://fccvnotgsmxirhztveai.supabase.co';
+const redirectUri = projectUrl + '/functions/v1/concierge-tiktok-callback-test';
+const appId = '7712760245782839303';
+const origin = 'https://bibiabdulkareem.github.io';
+const dashboard = origin + '/pawapp-concierge-crm-test/';
+const tokenUrl = 'https://business-api.tiktok.com/open_api/v2.0/oauth2/access_token/';
+const statePattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const headers = {
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+  'Vary': 'Origin',
+};
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+function callbackResult(status) {
+  return new Response(null, { status: 303, headers: { ...headers, Location: dashboard + '?tiktok=' + status + '#admin' } });
+}
+
+export function createHandler(env, requestFetch = fetch) {
+  async function read(url, options = {}) {
+    const response = await requestFetch(url, { ...options, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('Upstream request failed');
+    return response.status === 204 || options.headers?.Prefer?.includes('return=minimal') ? null : await response.json();
+  }
+
+  async function identifyAdmin(authorization) {
+    const userHeaders = { authorization, apikey: env('SUPABASE_ANON_KEY') };
+    const user = await read(projectUrl + '/auth/v1/user', { headers: userHeaders });
+    return typeof user.id === 'string' && await isActiveAdmin(user.id, userHeaders) ? user.id : null;
+  }
+
+  async function isActiveAdmin(userId, requestHeaders) {
+    const query = new URLSearchParams({
+      select: 'id', auth_user_id: 'eq.' + userId, role: 'eq.admin', is_active: 'eq.true', limit: '1',
+    });
+    const rows = await read(projectUrl + '/rest/v1/test_employee_access?' + query, { headers: requestHeaders });
+    return Array.isArray(rows) && rows.length === 1;
+  }
+
+  return async function handle(request) {
+    if (env('SUPABASE_URL') !== projectUrl) return json({ status: 'unavailable' }, 503);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    const url = new URL(request.url);
+    if ((request.method === 'HEAD' || request.method === 'GET') && !url.search) {
+      return new Response(request.method === 'HEAD' ? null : 'PawApp Concierge TEST - TikTok advertiser redirect endpoint.', {
+        headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+
+    const key = env('SUPABASE_SERVICE_ROLE_KEY');
+    if (!key) return json({ status: 'unavailable' }, 503);
+    const serviceHeaders = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+    const states = projectUrl + '/rest/v1/test_tiktok_oauth_states';
+    const secret = env('PAWAPP_TEST_TIKTOK_APP_SECRET');
+
+    if (request.method === 'POST') {
+      if (!request.headers.get('Authorization')?.startsWith('Bearer ')) return json({ status: 'unauthorized' }, 401);
+      let adminId;
+      try {
+        adminId = await identifyAdmin(request.headers.get('Authorization'));
+      } catch {
+        return json({ status: 'unauthorized' }, 401);
+      }
+      if (!adminId) return json({ status: 'forbidden' }, 403);
+
+      try {
+        const input = await request.json().catch(() => null);
+        if (input?.action === 'status') {
+          const rows = await read(projectUrl + '/rest/v1/test_tiktok_connection?select=advertiser_ids,connected_at&limit=1', { headers: serviceHeaders });
+          if (rows[0]) return json({ status: 'authorized', advertiserCount: rows[0].advertiser_ids.length });
+          return json({ status: secret ? 'ready' : 'credentials_required' });
+        }
+        if (input?.action !== 'start') return json({ status: 'invalid_action' }, 400);
+        if (!secret) return json({ status: 'credentials_required' });
+
+        const nonce = crypto.randomUUID();
+        const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        await read(states + '?on_conflict=admin_id', {
+          method: 'POST',
+          headers: { ...serviceHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ admin_id: adminId, nonce, expires_at: expires }),
+        });
+
+        const authUrl = new URL('https://business-api.tiktok.com/portal/auth');
+        authUrl.search = new URLSearchParams({ app_id: appId, state: nonce, redirect_uri: redirectUri });
+        return json({ status: 'ready', url: authUrl.href });
+      } catch {
+        return json({ status: 'unavailable' }, 503);
+      }
+    }
+
+    if (request.method !== 'GET') return json({ status: 'method_not_allowed' }, 405);
+    const nonce = url.searchParams.get('state');
+    const authCode = url.searchParams.get('auth_code');
+    if (!secret || !statePattern.test(nonce || '')) return callbackResult('failed');
+
+    try {
+      const query = new URLSearchParams({
+        nonce: 'eq.' + nonce, expires_at: 'gt.' + new Date().toISOString(), select: 'admin_id',
+      });
+      const rows = await read(states + '?' + query, {
+        method: 'DELETE', headers: { ...serviceHeaders, Prefer: 'return=representation' },
+      });
+      if (rows.length !== 1 || !authCode || authCode.length > 2048 ||
+          !await isActiveAdmin(rows[0].admin_id, serviceHeaders)) return callbackResult('failed');
+
+      const result = await read(tokenUrl, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app_id: appId, secret, auth_code: authCode, return_advertiser_ids: true }),
+      });
+      const token = result?.data?.access_token;
+      const ids = result?.data?.advertiser_ids;
+      if (result?.code !== 0 || typeof token !== 'string' || !token || !Array.isArray(ids) ||
+          !ids.length || !ids.every(id => typeof id === 'string' && /^\d{5,32}$/.test(id))) {
+        return callbackResult('failed');
+      }
+
+      await read(projectUrl + '/rest/v1/rpc/test_store_tiktok_connection', {
+        method: 'POST',
+        headers: { ...serviceHeaders, Prefer: 'return=minimal' },
+        body: JSON.stringify({ token, advertisers: [...new Set(ids)] }),
+      });
+      return callbackResult('authorized');
+    } catch {
+      return callbackResult('failed');
+    }
+  };
+}
+
+if (globalThis.Deno) Deno.serve(createHandler(name => Deno.env.get(name)));

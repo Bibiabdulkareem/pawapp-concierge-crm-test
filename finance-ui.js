@@ -185,6 +185,77 @@ function renderMonthlyTarget(){
  };
 }
 
+
+/* Customer demand analytics: read-only, based on distinct bookings and normalized phones. */
+function caNormalize(value){
+ return String(value??'').normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+const caAreas=[
+ ['capital','العاصمة','Capital',[
+ ['قرطبة','Qurtuba','qortuba','قرطبه'],['الشويخ','Shuwaikh','shweikh'],['العديلية','Adailiya','adailiyah'],['الروضة','Rawda','rawdah'],['كيفان','Kaifan','keifan'],['الدسمة','Dasma','dasmah'],['الدعية','Daiya','daiyah'],['الفيحاء','Faiha','faihaa'],['الخالدية','Khaldiya','khaldiyah'],['اليرموك','Yarmouk'],['السرة','Surra','surrah'],['النزهة','Nuzha'],['الشامية','Shamiya','shamiyah'],['الدوحة','Doha'],['الصليبيخات','Sulaibikhat','sulaibikhat'],['بنيد القار','Bneid Al Gar','bneid al qar'],['شرق','Sharq'],['الدسور','Dasour']]],
+ ['hawalli','حولي','Hawalli',[
+ ['حولي','Hawalli','hawally'],['السالمية','Salmiya','salmiyah'],['الرميثية','Rumaithiya','rumaithiyah'],['الجابرية','Jabriya','jabriya'],['بيان','Bayan'],['مشرف','Mishref','mushrif'],['سلوى','Salwa'],['الشعب','Shaab'],['السلام','Salam'],['حطين','Hateen','hitteen'],['الزهراء','Zahra','zahraa'],['الشهداء','Shuhada'],['الصديق','Siddiq'],['البدع','Bidaa','bida']]],
+ ['farwaniya','الفروانية','Farwaniya',[
+ ['الفروانية','Farwaniya','farwaniyah'],['خيطان','Khaitan','khetan'],['جليب الشيوخ','Jleeb Al Shuyoukh','jleeb'],['العارضية','Ardiya','ardhiya'],['الرابية','Rabiya'],['الرحاب','Rehab'],['العمرية','Omariya','omariyah'],['الأندلس','Andalus'],['الفردوس','Firdous'],['إشبيلية','Ishbiliya','ishbiliyah'],['صباح الناصر','Sabah Al Nasser'],['عبدالله المبارك','Abdullah Al Mubarak']]],
+ ['mubarak','مبارك الكبير','Mubarak Al-Kabeer',[
+ ['مبارك الكبير','Mubarak Al Kabeer','mubarak al kabir'],['القرين','Qurain','qareen'],['القصور','Qusour','qusor'],['العدان','Adan'],['صباح السالم','Sabah Al Salem'],['المسيلة','Messila','masayel'],['الفنيطيس','Funaitees','fnaitees'],['أبو الحصانية','Abu Al Hasaniya'],['أبو فطيرة','Abu Fatira','abu fatirah']]],
+ ['ahmadi','الأحمدي','Ahmadi',[
+ ['الأحمدي','Ahmadi'],['الفحيحيل','Fahaheel','fahahel'],['المنقف','Mangaf'],['الفنطاس','Fintas'],['العقيلة','Egaila','aqeela'],['أبو حليفة','Abu Halifa','abu hulaifa'],['المهبولة','Mahboula','mahbula'],['الرقة','Riqqa'],['هدية','Hadiya'],['الصباحية','Sabahiya'],['الظهر','Dhaher','daher'],['علي صباح السالم','Ali Sabah Al Salem','um al hayman','أم الهيمان'],['الوفرة','Wafra'],['الخيران','Khiran'],['صباح الأحمد','Sabah Al Ahmad'],['جابر العلي','Jaber Al Ali'],['فهد الأحمد','Fahad Al Ahmad']]],
+ ['jahra','الجهراء','Jahra',[
+ ['الجهراء','Jahra'],['سعد العبدالله','Saad Al Abdullah','saad al abdullah'],['العيون','Oyoun','ayoun'],['النسيم','Naseem'],['النعيم','Naeem'],['القصر','Qasr'],['تيماء','Taima'],['الصليبية','Sulaibiya','sulaibiyah'],['كبد','Kabd','kabad']]]
+];
+function caArea(value){
+ const raw=caNormalize(value);
+ if(!raw)return null;
+ const padded=' '+raw+' ',hits=[];
+ for(const [gov,ga,ge,areas] of caAreas)for(const [ar,en,...aliases] of areas){
+  const words=[ar,en,...aliases].map(caNormalize).filter(Boolean);
+  const match=words.filter(w=>padded.includes(' '+w+' ')).sort((a,b)=>b.length-a.length)[0];
+  if(match)hits.push({gov,ga,ge,ar,en,match});
+ }
+ // Prefer the full name over a shorter contained locality, never guess between unrelated matches.
+ const best=hits.filter(h=>!hits.some(k=>k!==h&&k.match.length>h.match.length&&(' '+k.match+' ').includes(' '+h.match+' ')));
+ return best.length===1?best[0]:null;
+}
+function caSpecies(value){
+ const raw=caNormalize(value).replace(/\d+/g,' ').replace(/\s+/g,' ').trim();
+ if(!raw||/^(unknown|n a|null|غير محدد|غير معروف)$/.test(raw))return 'unknown';
+ const found=[];
+ if(/(?:^| )(?:cat|cats|قط|قطه|قطط|بس|بسه|بساس)(?: |$)/.test(raw))found.push('cat');
+ if(/(?:^| )(?:dog|dogs|كلب|كلبه|كلاب)(?: |$)/.test(raw))found.push('dog');
+ if(/(?:^| )(?:bird|birds|brid|طير|طيور|طائر|عصفور)(?: |$)/.test(raw))found.push('bird');
+ if(/(?:^| )(?:rabbit|rabbits|rubbit|ارنب|ارانب)(?: |$)/.test(raw))found.push('rabbit');
+ return found.length>1?'mixed':found[0]||'other';
+}
+function caBuild(cases,caseIds,from,to,phoneKey){
+ const history=new Map(),selected=new Map(),species=new Map(),areas=new Map(),govs=new Map();
+ const bump=(map,key,label)=>{if(!map.has(key))map.set(key,{...label,n:0});map.get(key).n++;};
+ let unknownPhone=0,unknownArea=0,missingArea=0,breedCount=0;
+ for(const c of cases){
+  if(c.workflow_status==='cancelled')continue;
+  const p=phoneKey(c.client_phone),day=String(c.service_date||'').slice(0,10),valid=/^\d{4}-\d{2}-\d{2}$/.test(day);
+  if(p&&(!to||!valid||day<=to)){if(!history.has(p))history.set(p,{first:'',undated:false,n:0});const h=history.get(p);h.n++;if(!valid)h.undated=true;else if(!h.first||day<h.first)h.first=day;}
+  if(!caseIds.has(String(c.id)))continue;
+  if(p)selected.set(p,(selected.get(p)||0)+1);else unknownPhone++;
+  bump(species,caSpecies(c.pet_type),{});
+  const a=caArea(c.location);
+  if(a){bump(areas,a.gov+'|'+a.en,a);bump(govs,a.gov,a);}
+  else if(!String(c.location||'').trim())missingArea++;else unknownArea++;
+  if(String(c.breed||'').trim())breedCount++;
+ }
+ let fresh=0,returning=0,uncertain=0,repeated=0;
+ for(const [p,n] of selected){const h=history.get(p);if(n>1)repeated++;if(!h||h.undated||!h.first){uncertain++;continue;}if(from&&h.first<from)returning++;else fresh++;}
+ const sort=m=>[...m.entries()].map(([key,x])=>({key,...x})).sort((a,b)=>b.n-a.n||a.key.localeCompare(b.key));
+ return {customers:selected.size,fresh,returning,uncertain,repeated,unknownPhone,species:sort(species),areas:sort(areas),govs:sort(govs),unknownArea,missingArea,breedCount,cases:caseIds.size};
+}
+function caRender(ca,from,to,tr){
+ const labels={cat:['قطط','Cats'],dog:['كلاب','Dogs'],bird:['طيور','Birds'],rabbit:['أرانب','Rabbits'],mixed:['أكثر من نوع','Mixed species'],other:['أخرى / غير مصنفة','Other / unclassified'],unknown:['غير محدد','Unknown']};
+ const small=(a,b,n,tone='total')=>'<div class="ha-kpi" data-tone="'+tone+'"><span class="hint">'+html(tr(a,b))+'</span><b>'+n+'</b></div>';
+ const bars=(items,label,color)=>items.map(x=>'<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span>'+html(label(x))+'</span><b>'+x.n+'</b></div><div class="ha-bar"><i style="width:'+(100*x.n/Math.max(1,ca.cases))+'%;background:'+color+'"></i></div>').join('')||'<p class="hint">'+html(tr('لا توجد بيانات','No data'))+'</p>';
+ const geo=ca.areas.slice(0,8),rest=ca.areas.slice(8);
+ return '<details id="pawCustomerAnalytics" class="ha-block" style="margin-top:14px"><summary style="cursor:pointer;font-weight:800;font-size:17px;color:#17345e">'+html(tr('تحليل العملاء والحيوانات والمناطق','Customers, pets & areas'))+'</summary><p class="hint">'+html(tr('حسب الفلاتر أعلاه، من العمليات غير الملغاة. لا تُحسب خدمة النقل كعملية إضافية.','Uses the filters above, non-cancelled cases only. Transport is not counted as another booking.'))+'</p><div class="ha-kpis">'+small('عملاء مختلفون','Distinct customers',ca.customers)+small('أكثر من عملية بالفترة','Multiple bookings in period',ca.repeated,'collected')+(from?small('جدد حسب أول سجل','New by first recorded booking',ca.fresh,'collected')+small('راجعون من فترة سابقة','Returning from earlier periods',ca.returning,'paw'):small('بداية الفترة غير محددة','No start date selected','—','remain'))+'</div><p class="hint">'+html(tr('عمليات بدون هاتف صالح: ','Cases without valid phone: '))+ca.unknownPhone+' · '+html(tr('عملاء بتاريخ غير مكتمل: ','Customers with incomplete dates: '))+ca.uncertain+'</p><div class="ha-grid"><div class="ha-block"><h3>'+html(tr('الطلبات حسب نوع الحيوان','Bookings by pet type'))+'</h3>'+bars(ca.species,x=>tr(...labels[x.key]),'#83cba5')+'<p class="hint">'+html(tr('عدد العمليات وليس عدد الحيوانات الفريدة. السلالة مسجلة في ','Booking counts, not unique pets. Breed recorded in '))+ca.breedCount+' / '+ca.cases+'</p></div><div class="ha-block"><h3>'+html(tr('الطلبات حسب المحافظة المسجلة','Bookings by recorded governorate'))+'</h3>'+bars(ca.govs,x=>tr(x.ga,x.ge),'#80b5ed')+'<p class="hint">'+html(tr('موقع غير مصنف: ','Unclassified location: '))+ca.unknownArea+' · '+html(tr('موقع غير مسجل: ','Missing location: '))+ca.missingArea+'</p></div></div><div class="ha-block" style="margin-top:10px"><h3>'+html(tr('أكثر المناطق طلباً','Top recorded areas'))+'</h3>'+bars(geo,x=>tr(x.ar,x.en),'#b5a0e5')+(rest.length?'<details><summary>'+html(tr('بقية المناطق','More areas'))+'</summary>'+bars(rest,x=>tr(x.ar,x.en),'#b5a0e5')+'</details>':'')+'<p class="hint">'+html(tr('تصنيف من خانة المنطقة/الموقع فقط، وليس عنوان سكن موثقاً. المواقع غير الواضحة لا تُخمن.','Classification uses the recorded location field, not a verified home address. Ambiguous locations are not guessed.'))+'</p></div></details>';
+}
+
 function renderHomeAnalytics(){
  const host=el('dashboard');if(!host||!model)return;
  let panel=el('pawHomeAnalytics');
@@ -279,6 +350,7 @@ function renderHomeAnalytics(){
  function ranking(a,b,items,metric,tone){const max=Number(items[0]?.s[metric]||1n);const row=(x,i)=>'<div class="ha-rank-row"><span>'+String(i+1)+'. '+html(x.name)+'</span><b>'+html(money(x.s[metric]))+'</b></div><div class="hint">'+x.s.caseCount+' '+html(tr('عمليات','cases'))+'</div><div class="ha-bar"><i style="width:'+Number(x.s[metric])/max*100+'%"></i></div>';return '<div class="ha-block ha-rank" style="--rank:'+tone+'"><h3 style="margin:0 0 12px">'+html(tr(a,b))+'</h3>'+(items.slice(0,3).map(row).join('')||'<p class="hint">'+html(tr('لا توجد بيانات','No data'))+'</p>')+(items.length>3?'<details><summary>'+html(tr('عرض بقية الترتيب','Show more'))+'</summary>'+items.slice(3).map((x,i)=>row(x,i+3)).join('')+'</details>':'')+'</div>';}
  const providerKey=l=>pawClinicOf(l.providerId)||l.providerId,providerLabel=l=>pawClinicOf(l.providerId)?tr('عيادة مينا عبدالله','Mina Abdullah Clinic'):providerName(l.providerId);
  out+='<div class="ha-grid">'+ranking('أعلى الشركات حسب عمولة PawApp','Top providers by PawApp fees',rank(providerKey,providerLabel,'paw'),'paw','#80b5ed')+ranking('أكثر العملاء إنفاقاً (حسب الهاتف)','Top customers by actual payments (phone grouped)',rank(l=>analyticsPhone(l),l=>l.client||tr('عميل','Customer'),'paid'),'paid','#83cba5')+ranking('أعلى الشركات حسب قيمة العمليات','Top providers by service value',rank(providerKey,providerLabel,'total'),'total','#b5a0e5')+ranking('أعلى الخدمات حسب عمولات PawApp','Top services by PawApp fees',rank(serviceKey,l=>String(l.service||'').trim(),'paw'),'paw','#f8d449')+'</div>';
+ if(srAllowed())out+=caRender(caBuild(snapshot?.cases||[],new Set([...allCases].map(String)),from,to,F.validPhone),from,to,tr);
  out+='<p class="hint">'+html(tr('الأرقام حسب تاريخ الخدمة وليست تاريخ التحصيل البنكي. المستحقات والتسويات الحالية أدناه دون تغيير. لا تشمل العمولات المصاريف أو صافي الربح. عمليات بلا تاريخ: ','Figures use service date, not bank collection date. Existing balances and settlements below are unchanged. Fees exclude expenses and are not net profit. Undated cases: '))+new Set(active.filter(l=>!l.date).map(l=>l.caseId)).size+'</p>';
  const open=[...el('haResults').querySelectorAll('details')].map(d=>d.open);el('haResults').innerHTML=out;[...el('haResults').querySelectorAll('details')].forEach((d,i)=>{if(open[i])d.open=true;});
 }

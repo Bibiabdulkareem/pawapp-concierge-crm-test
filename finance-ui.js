@@ -314,7 +314,7 @@ for(const line of model.lines||[])for(const issue of line.issues||[])issueCounts
 if(issueBreakdown)issueBreakdown.innerHTML='<b><!--paw-i18n-->تفاصيل البنود المالية التي تحتاج مراجعة</b>'+(issueCounts.size?'<div class="hint">'+[...issueCounts].sort((a,b)=>b[1]-a[1]).map(([key,n])=>html(t(issueNames[key]||key,issueNamesEn[key]||key))+': '+n).join(' | ')+'</div>':'<div class="hint"><!--paw-i18n-->لا توجد تنبيهات مالية.</div>')+'<div class="hint"><!--paw-i18n-->هذه تنبيهات تدقيق، وليست متابعات موظفين. لا تُغلق تلقائياً دون تصحيح البيانات المصدرية.</div>';
 let status=el('financeStatus');if(!status){status=document.createElement('div');status.id='financeStatus';status.className='card';status.style.marginTop='10px';box.after(status);}status.innerHTML='<b><!--paw-i18n-->حسابات TEST — شامل الخدمة والنقل</b><div class="hint">'+(s.issueCount?html(s.issueCount+t(' بند يحتاج تأكيدًا أو مراجعة قبل إصدار التقرير. الأرقام لا تفترض أن النقل مدفوع.',' item(s) require confirmation or review before reporting. Figures do not assume transport has been paid.')):html(t('تمت مطابقة إجمالي الأسعار مع مجموع حصة PawApp وحصص الشركات.','Total prices match the combined PawApp and provider shares.')))+'</div>';
 const recent=el('dashboardRecentCards');if(recent)recent.innerHTML=snapshot.cases.slice().reverse().slice(0,3).map(c=>{const lines=linesFor(c.id),sum=F.summarize(lines),pending=lines.some(actionable);return '<div class="card provider"><h3>'+html(c.client_name)+'</h3><p>'+caseCode(c.id)+'</p><div class="hint">'+html(c.service_name||c.requested_service||'')+'</div><div class="miniGrid"><div class="mini"><span><!--paw-i18n-->الإجمالي شامل النقل</span><b>'+cash(sum.total)+'</b></div><div class="mini"><span><!--paw-i18n-->حصة PawApp</span><b>'+cash(sum.paw)+'</b></div></div><div class="hint">'+(pending?lines.filter(actionable).map(l=>html((l.component==='transport'?'النقل: ':'الخدمة: ')+detail(l))).join('<br>'):'لا يوجد إجراء مالي متبقٍ')+'</div><div class="actions"><button class="btn soft" onclick="openCaseDetails(\''+c.id+'\')"><!--paw-i18n-->فتح العملية</button></div></div>';}).join('');
-try{renderHomeEmployeeOverview();}catch(e){console.warn('Home employee overview unavailable',e);}orderHomeSections();
+try{renderHomeEmployeeOverview();}catch(e){console.warn('Home employee overview unavailable',e);}try{renderHomeUrgent();}catch(e){console.warn('Home reminders unavailable',e);}orderHomeSections();
 }
 
 let homeStaffMonth='';
@@ -333,6 +333,32 @@ function renderHomeEmployeeOverview(){
  el('pheMonth').onchange=e=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)&&e.target.value>='2000-01'&&e.target.value<=current){homeStaffMonth=e.target.value;renderHomeEmployeeOverview();}else e.target.value=month;};
  el('pheOpen').onclick=()=>{epTab='performance';window.showPage('admin');};
 }
+
+function homeUrgentCounts(events,today){
+ const buckets={followups:new Set(),appointments:new Set(),payments:new Set()};
+ for(const event of events){
+  if(!event.caseId||!event.day)continue;
+  const id=String(event.caseId);
+  if(event.kind==='followup'&&event.day<=today)buckets.followups.add(id);
+  if(event.kind==='booking'&&event.day===today&&!event.preferred&&!event.dateOnly)buckets.appointments.add(id);
+  if(event.kind==='transport'&&event.day===today&&!event.completed)buckets.appointments.add(id);
+  if(event.kind==='payment'&&event.day<=today)buckets.payments.add(id);
+ }
+ return Object.fromEntries(Object.entries(buckets).map(([key,ids])=>[key,ids.size]));
+}
+function renderHomeUrgent(){
+ const host=el('dashboard');if(!host||!snapshot||!model)return;
+ const role=window.PAWAPP_AUTH?.access?.role;
+ let card=el('pawHomeUrgent');
+ if(!window.PAWAPP_AUTH?.session||!['admin','operations','accountant'].includes(role)){card?.remove();return;}
+ if(!card){card=document.createElement('section');card.id='pawHomeUrgent';card.className='card';card.style.cssText='margin:0 0 16px;min-width:0;padding:clamp(12px,2vw,20px)';host.querySelector('.title')?.after(card);}
+ const today=localDate(),counts=homeUrgentCounts(calBuild(snapshot,model,today),today);
+ const item=(key,a,b,n,color)=>'<button type="button" data-pau="'+key+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:start;padding:12px;min-width:0;border:1px solid #e0e7f0;border-radius:12px;background:'+color+';color:#17345e;cursor:pointer"><span class="hint">'+html(t(a,b))+'</span><b style="font-size:23px">'+n+'</b><small>'+html(t('عرض التفاصيل','View details'))+'</small></button>';
+ const target=srAllowed()&&!targetError&&targetRows?monthlyTargetStats(model.lines,today.slice(0,7),today,targetRows.get(today.slice(0,7))??10000000n):null;
+ card.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء اليوم','Needs attention today'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+item('followups','متابعات اليوم والمتأخرة','Follow-ups due today or overdue',counts.followups,counts.followups?'#fff2de':'#f3f6fa')+item('appointments','مواعيد ونقل اليوم','Today’s appointments & transport',counts.appointments,'#eff6ff')+item('payments','دفعات اليوم والمتأخرة','Payments due today or overdue',counts.payments,counts.payments?'#fff0ee':'#f3f6fa')+'</div>'+(target&&target.remaining>0n?'<p class="hint" style="margin:10px 0 0">'+html(t('المطلوب يومياً لتحقيق الهدف الشهري: ','Daily amount needed for the monthly target: '))+html(target.daily===null?'—':cash(target.daily))+'</p>':'')+'<p class="hint" style="margin:8px 0 0">'+html(t('عدد العمليات المختلفة لكل فئة حسب توقيت الكويت؛ قد تظهر العملية في أكثر من فئة.','Distinct cases per category in Kuwait time; a case may appear in multiple categories.'))+'</p>';
+ card.querySelectorAll('[data-pau]').forEach(b=>b.onclick=async()=>{const key=b.dataset.pau;if(key==='appointments'){calSelected=today;calView='day';calType='all';calEmployee='all';calProvider='all';calWholeMonth=false;await window.showPage('smartcalendar');renderCalendar();}else {await window.showPage('followups');if(key==='payments')el('followupFinanceList')?.scrollIntoView({block:'start'});}});
+}
+
 function orderHomeSections(){
  const host=el('dashboard');if(!host)return;
  for(const id of ['pawHomeSources','pawMarketingShortcut','pawHomeEmployees']){const node=el(id);if(node?.parentElement===host)host.appendChild(node);}

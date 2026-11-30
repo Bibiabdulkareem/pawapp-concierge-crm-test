@@ -1025,7 +1025,21 @@ window.sourceLabel = function(src){
     function crmOutstandingLabel(m,t,F){
       return F.format(m.sum.unpaid)+' '+t('د.ك','DK')+(m.sum.unknownCount||m.unpriced?' + '+t('غير مؤكد','unconfirmed'):'');
     }
-    let crmPage=1,crmSourceFilter='all',crmLastQuery='';
+    function crmIdentityReview(rows,validPhone){
+      const names=new Map();
+      for(const row of rows){
+        const display=String(row.client_name||'').trim();
+        const key=display.normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/\s+/g,' ').trim();
+        if(key&&!/^(unknown|غير معروف|بدون اسم|n\/a|null)$/.test(key)&&!names.has(key))names.set(key,display);
+      }
+      const phone=validPhone(rows[0]?.client_phone);
+      return {phone,aliases:[...names.values()],needsReview:!phone||names.size!==1};
+    }
+    function crmPhoneConflict(rows,ownIds,nextPhone,validPhone){
+      const phone=validPhone(nextPhone);
+      return !!phone&&rows.some(c=>!ownIds.has(String(c.id))&&validPhone(c.client_phone)===phone);
+    }
+    let crmPage=1,crmSourceFilter='all',crmLastQuery='',crmReviewOnly=false;
     function crmSourceKey(value){
       const raw=String(value||'').trim().toLowerCase().replace(/[ _-]+/g,'');
       const map={whatsapp:'whatsapp','واتساب':'whatsapp','واتسآب':'whatsapp',instagram:'instagram','انستقرام':'instagram','إنستغرام':'instagram',facebook:'facebook','فيسبوك':'facebook',tiktok:'tiktok','تيكتوك':'tiktok',snapchat:'snapchat',call:'call',phone:'call','استشارههاتفيه':'call','استشارةهاتفية':'call',referral:'referral','توصية':'referral',direct:'direct',walkin:'direct',existingcustomer:'existing',google:'google',bookingform:'booking',bookingformtest:'booking',petinformationform:'petform'};
@@ -1082,6 +1096,7 @@ window.sourceLabel = function(src){
 
       });
       const all=[...groups.values()];
+      for(const g of all)g.identity=crmIdentityReview(g.cases,window.PawFinanceCore.validPhone);
       const matched=all.filter(g=>{
         const hay=[g.name,g.phone,g.location,...g.cases.map(x=>[
             'PAW-'+String(x.id).padStart(4,'0'),
@@ -1099,7 +1114,7 @@ window.sourceLabel = function(src){
         customerCount.textContent=String(known);
         let note=document.getElementById('crmIdentityNote');
         if(!note){note=document.createElement('div');note.id='crmIdentityNote';note.className='hint';customerCount.parentElement.appendChild(note);}
-        note.textContent=(all.length-known)+t(' عمليات بدون رقم صالح، منفصلة للمراجعة وغير داخلة في عدد العملاء.',' bookings without a valid phone; excluded from customer count.');
+        const unknownBookings=all.filter(g=>!g.identity.phone).reduce((n,g)=>n+g.cases.length,0);note.textContent=unknownBookings+t(' عمليات بدون رقم صالح، غير داخلة في عدد العملاء.',' bookings without a valid phone; excluded from customer count.');
       }
       const petSummary=pawGroupedPets(db.cases.filter(c=>c.workflow_status!=='cancelled'));
       if(petCount)petCount.textContent=String(petSummary.groups.length)+t(' (تقديري)',' (est.)');
@@ -1126,7 +1141,8 @@ window.sourceLabel = function(src){
       filters.innerHTML='<div class="crm-filter-chips" aria-label="'+esc(t('فلترة حسب مصدر أول تعامل مؤرخ','Filter by first dated booking source'))+'">'+quick.map(key=>'<button class="crm-filter-chip '+key+(crmSourceFilter===key?' active':'')+'" type="button" data-crm-source="'+key+'" aria-pressed="'+(crmSourceFilter===key)+'">'+(key==='all'?'':crmIcon(key))+esc(key==='all'?t('الكل','All'):crmSourceLabel(key,t))+'</button>').join('')+'</div><label class="crm-filter-more">'+esc(t('مصادر أخرى','Other sources'))+' <select id="crmSourceFilter"><option value="">'+esc(t('اختاري','Choose'))+'</option>'+options.filter(k=>!quick.includes(k)).map(key=>'<option value="'+esc(key)+'">'+esc(crmSourceLabel(key,t))+'</option>').join('')+'</select></label><span id="crmFilteredCount" class="hint"></span>';
       filters.querySelectorAll('[data-crm-source]').forEach(btn=>btn.onclick=()=>{crmSourceFilter=btn.dataset.crmSource;crmPage=1;window.renderCRM();});
       const sel=document.getElementById('crmSourceFilter');sel.value=quick.includes(crmSourceFilter)?'':crmSourceFilter;sel.onchange=()=>{crmSourceFilter=sel.value||'all';crmPage=1;window.renderCRM();};
-      const filtered=matched.filter(g=>crmSourceFilter==='all'||g.source===crmSourceFilter);
+      const reviewCount=all.filter(g=>g.identity.needsReview).length;const reviewButton=document.createElement('button');reviewButton.type='button';reviewButton.className='crm-filter-chip'+(crmReviewOnly?' active':'');reviewButton.setAttribute('aria-pressed',String(crmReviewOnly));reviewButton.textContent=t('مراجعة الهوية','Identity review')+' ('+reviewCount+')';reviewButton.onclick=()=>{crmReviewOnly=!crmReviewOnly;crmPage=1;window.renderCRM();};filters.insertBefore(reviewButton,document.getElementById('crmFilteredCount'));
+      const filtered=matched.filter(g=>(crmSourceFilter==='all'||g.source===crmSourceFilter)&&(!crmReviewOnly||g.identity.needsReview));
       const pageSize=20,pages=Math.max(1,Math.ceil(filtered.length/pageSize));crmPage=Math.min(pages,Math.max(1,crmPage));
       const visible=filtered.slice((crmPage-1)*pageSize,crmPage*pageSize);
       document.getElementById('crmFilteredCount').textContent=t('النتائج: ','Results: ')+filtered.length;
@@ -1137,10 +1153,10 @@ window.sourceLabel = function(src){
         const metrics=crmCustomerMetrics(g.cases,petData),sum=metrics.sum;
         const petCount=crmPetCountLabel(metrics,t);
         const amount=crmOutstandingLabel(metrics,t,F);
-        const name=g.name==='بدون اسم'?t('بدون اسم','Unnamed'):g.name;
+        const name=g.name==='بدون اسم'?t('بدون اسم','Unnamed'):g.name;const identityBadge=g.identity.needsReview?'<span class="crm-source" style="background:#fff2d9;color:#815700;font-size:10px;margin-top:3px">'+esc(t('تحتاج مراجعة','Needs review'))+'</span>':'';
         const petNumber=petCount;
         const shortMeta='<span class="crm-mobile-meta">'+esc(g.phone||t('بدون رقم','No phone'))+'</span><span class="crm-mobile-meta">'+crmSourceBadge(g.source,t)+'<span>'+crmIcon('bookings')+' '+g.cases.length+' '+esc(t('عملية','bookings'))+'</span><span title="'+esc(petCount)+'">'+crmIcon('pets')+' '+esc(petNumber)+' '+esc(t('حيوان','pets'))+'</span></span>';
-        return '<button class="crm-compact" type="button" onclick="crmOpenProfile('+Number(last.id)+')"><span class="crm-person"><span class="crm-avatar" aria-hidden="true">'+esc(String(name).trim().slice(0,1)||'?')+'</span><span class="crm-person-text"><b>'+esc(name)+'</b>'+shortMeta+'</span></span><span class="crm-phone">'+esc(g.phone||t('بدون رقم','No phone'))+'</span><span class="crm-source-cell">'+crmSourceBadge(g.source,t)+'</span><span class="crm-count-cell">'+crmIcon('bookings')+' '+g.cases.length+'</span><span class="crm-count-cell" title="'+esc(petCount)+'">'+crmIcon('pets')+' '+esc(petNumber)+'</span><span class="crm-amount '+(sum.unknownCount||metrics.unpriced?'review':sum.unpaid>0n?'due':'')+'">'+esc(t('المستحق','Due'))+': '+esc(amount)+'</span><span class="crm-chevron" aria-hidden="true">›</span></button>';
+        return '<button class="crm-compact" type="button" onclick="crmOpenProfile('+Number(last.id)+')"><span class="crm-person"><span class="crm-avatar" aria-hidden="true">'+esc(String(name).trim().slice(0,1)||'?')+'</span><span class="crm-person-text"><b>'+esc(name)+'</b>'+identityBadge+shortMeta+'</span></span><span class="crm-phone">'+esc(g.phone||t('بدون رقم','No phone'))+'</span><span class="crm-source-cell">'+crmSourceBadge(g.source,t)+'</span><span class="crm-count-cell">'+crmIcon('bookings')+' '+g.cases.length+'</span><span class="crm-count-cell" title="'+esc(petCount)+'">'+crmIcon('pets')+' '+esc(petNumber)+'</span><span class="crm-amount '+(sum.unknownCount||metrics.unpriced?'review':sum.unpaid>0n?'due':'')+'">'+esc(t('المستحق','Due'))+': '+esc(amount)+'</span><span class="crm-chevron" aria-hidden="true">›</span></button>';
       }).join(''):'<div class="card hint">'+esc(t('ما لقينا عميل مطابق.','No matching customers.'))+'</div>';
       let pager=document.getElementById('crmPager');if(!pager){pager=document.createElement('div');pager.id='crmPager';pager.className='crm-pager';out.after(pager);}
       pager.innerHTML='<button type="button" class="btn soft" id="crmPrev" '+(crmPage<=1?'disabled':'')+'>'+esc(t('السابق','Previous'))+'</button><span class="hint">'+esc(t('صفحة ','Page '))+crmPage+' / '+pages+'</span><button type="button" class="btn soft" id="crmNext" '+(crmPage>=pages?'disabled':'')+'>'+esc(t('التالي','Next'))+'</button>';
@@ -1198,6 +1214,12 @@ window.sourceLabel = function(src){
       const phone=document.getElementById('crmCustomerPhone').value.trim();
       const location=document.getElementById('crmCustomerLocation').value.trim();
       if(!name){alert('اسم العميل مطلوب');return}
+      const t=(ar,en)=>window.PawI18n?.t(ar,en)??ar,F=window.PawFinanceCore;
+      if(!['admin','operations'].includes(window.PAWAPP_AUTH?.access?.role||''))return;
+      const ownIds=new Set(g.rows.map(row=>String(row.id)));
+      if(phone!==String(g.anchor.client_phone||'').trim()&&!F.validPhone(phone)){alert(t('أدخلي رقم هاتف صالح قبل تغييره.','Enter a valid phone number before changing it.'));return;}
+      if(crmPhoneConflict(db.cases,ownIds,phone,F.validPhone)){alert(t('هذا الرقم مرتبط بعميل آخر. راجعي الهوية قبل تعديل الرقم؛ لم يتم دمج أي بيانات.','This phone belongs to another customer. Review identities before changing it; no records were merged.'));return;}
+      if(crmIdentityReview(g.rows,F.validPhone).aliases.length>1&&!confirm(t('يوجد أكثر من اسم مسجل على هذا الرقم. حفظ التعديل سيحدث البيانات الأساسية للعمليات المرتبطة. هل تأكدتِ من هوية العميل؟','Multiple names use this phone. Saving updates the linked bookings’ contact details. Have you verified the customer identity?')))return;
       try{
         for(const row of g.rows){
           await api('cases?id=eq.'+encodeURIComponent(row.id),{
@@ -1291,7 +1313,7 @@ window.sourceLabel = function(src){
       if(active.length>1)node('span',t('عميل متكرر','Repeat customer'),'crm-source crm-repeat',labels);
       const dated=active.filter(c=>c.service_date);
       if(dated.length)node('span',t('منذ ','Since ')+dated[dated.length-1].service_date,'crm-source',labels);
-      const aliases=[...new Set(rows.map(c=>String(c.client_name||'').trim()).filter(Boolean))];if(aliases.length>1)node('p',t('أسماء على نفس الرقم: ','Names sharing this phone: ')+aliases.join(' / ')+t(' — تحتاج مراجعة.',' — review required.'),'hint',head);
+      const aliases=crmIdentityReview(active.length?active:rows,F.validPhone).aliases;if(aliases.length>1)node('p',t('أسماء على نفس الرقم: ','Names sharing this phone: ')+aliases.join(' / ')+t(' — تحتاج مراجعة.',' — review required.'),'hint',head);
       const action=node('div',undefined,'crm-profile-actions',head);
       if(['admin','operations'].includes(window.PAWAPP_AUTH?.access?.role||'')){
         button(t('تعديل البيانات','Edit details'),()=>{closeModal('crmProfileModal');window.crmEditCustomer(caseId);},action);

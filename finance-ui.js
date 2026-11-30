@@ -156,6 +156,31 @@ function monthlyTargetStats(lines,month,today,goal){
  const percent=Number(earned*1000n/goal)/10;
  return {earned,collected,remaining,days,percent,daily:days>0?(remaining+BigInt(days)-1n)/BigInt(days):null};
 }
+
+/* Booking target calculator: planning only, same completed-case scope as the saved target. */
+let targetBookingMonth='',targetBookingManual='';
+function targetBookingEstimate(lines,month,today,stats,manual){
+ const end=month+'-'+String(new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate()).padStart(2,'0');
+ const complete=new Set(['appointment_completed','payment_completed','closed']);
+ const rows=lines.filter(l=>!l.cancelled&&l.date>=month+'-01'&&l.date<=end&&l.date<=today&&complete.has(l.raw?.workflow_status)&&l.total>0n&&!l.issues.some(x=>['invalid_price','price_split_mismatch'].includes(x)));
+ const n=new Set(rows.map(l=>String(l.caseId))).size;
+ const earned=rows.reduce((a,l)=>a+l.paw,0n);
+ const ceil=(a,b)=>(a+b-1n)/b;
+ const avg=n?earned/BigInt(n):null;
+ const numerator=manual!==null?manual:earned,denominator=manual!==null?1n:BigInt(n);
+ const needed=stats.remaining===0n?0n:numerator>0n&&denominator>0n?ceil(stats.remaining*denominator,numerator):null;
+ const daily=needed===null||stats.days<=0?null:ceil(needed,BigInt(stats.days));
+ return {n,avg,needed,daily};
+}
+function targetBookingHtml(lines,month,today,stats){
+ if(targetBookingMonth!==month){targetBookingMonth=month;targetBookingManual='';}
+ const raw=targetBookingManual,valid=!raw||/^\d{1,9}(?:\.\d{1,3})?$/.test(raw)&&F.minor(raw)>0n;
+ const manual=raw&&valid?F.minor(raw):null;
+ const x=targetBookingEstimate(lines,month,today,stats,manual);
+ const show=n=>n===null||!valid?'—':String(n);
+ return '<details id="pawBookingTargetCalc" style="margin-top:12px;border:1px solid #e0e7f0;border-radius:12px;padding:12px"><summary style="cursor:pointer;font-weight:700;color:#17345e">'+html(t('حاسبة الحجوزات لتحقيق الهدف','Booking target calculator'))+'</summary><p class="hint">'+html(t('تقدير حسب متوسط حصة PawApp لكل عملية مكتملة، وليس سعر العميل.','Estimate based on average PawApp share per completed booking, not the customer price.'))+'</p><div class="grid2"><div><span class="hint">'+html(t('متوسط الحصة الفعلية','Historical average share'))+'</span><b style="display:block;color:#17345e">'+(x.avg===null?'—':html(cash(x.avg)))+'</b><small class="hint">'+x.n+' '+html(t('عملية مكتملة في الشهر المختار','completed bookings in selected month'))+'</small></div><label class="hint">'+html(t('متوسط حصة افتراضي (اختياري)','Assumed average share (optional)'))+'<input id="pawBookingAvg" type="number" min="0.001" max="999999999.999" step="0.001" value="'+html(raw)+'" placeholder="'+html(t('اتركيه فارغاً للمتوسط الفعلي','Blank uses actual average'))+'" style="display:block;width:100%;box-sizing:border-box"></label></div><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px"><div style="background:#eff6ff;border-radius:10px;padding:10px"><small>'+html(t('الحجوزات الإضافية المطلوبة','Additional bookings needed'))+'</small><b id="pawBookingNeeded" style="display:block;font-size:22px">'+show(x.needed)+'</b></div><div style="background:#edf9f2;border-radius:10px;padding:10px"><small>'+html(t('الحجوزات المطلوبة يومياً','Bookings needed per day'))+'</small><b id="pawBookingDaily" style="display:block;font-size:22px">'+show(x.daily)+'</b></div></div><p class="hint" id="pawBookingCalcNote">'+html(!valid?t('أدخلي مبلغاً موجباً صالحاً.','Enter a valid positive amount.'):stats.days===0?t('الفترة انتهت؛ لا توجد أيام متبقية.','The period has ended; no days remain.'):x.needed===null?t('لا يوجد متوسط موجب لهذا الشهر؛ أدخلي متوسطاً افتراضياً.','No positive average for this month; enter an assumed average.'):t('تقدير تخطيطي مقرب للأعلى، يشمل حصة النقل دون احتساب النقل كحجز منفصل.','Planning estimate rounded up; includes transport share without counting transport as another booking.'))+'</p></details>';
+}
+
 function renderMonthlyTarget(){
  const host=el('dashboard');if(!host||!model)return;
  let panel=el('pawMonthlyTarget');
@@ -167,6 +192,7 @@ function renderMonthlyTarget(){
  const configured=targetRows.has(targetMonth),goal=targetRows.get(targetMonth)??10000000n;
  const x=monthlyTargetStats(model.lines,targetMonth,today,goal);
  const pct=Math.min(100,x.percent);
+ const calcWasOpen=el('pawBookingTargetCalc')?.open||false;
  const cell=(ar,en,value)=>'<div style="background:#f3f6fa;padding:12px;border-radius:10px;min-width:0"><div class="hint">'+html(t(ar,en))+'</div><b style="display:block;font-size:clamp(15px,2vw,22px);overflow-wrap:anywhere;margin-top:5px">'+html(value)+'</b></div>';
  panel.innerHTML=heading+
  '<div style="display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap;margin-top:12px"><div><div class="hint">'+html(t('حصة PawApp للخدمات المكتملة','PawApp share of completed services'))+'</div><b style="font-size:clamp(22px,3vw,32px);color:#0c3b78">'+html(cash(x.earned))+'</b><span class="hint"> / '+html(cash(goal))+'</span></div><b style="font-size:22px;color:#166534">'+x.percent.toFixed(1)+'%</b></div>'+
@@ -175,6 +201,9 @@ function renderMonthlyTarget(){
  '<p class="hint">'+html(t('حسب تاريخ الخدمة المكتملة، يشمل حصة النقل، ويستبعد الملغاة والمستقبلية والأخطاء السعرية. لا يمثل صافي الربح أو التحصيل البنكي. لا يتأثر بفلاتر التحليل المالي أدناه.','By completed service date; includes transport share and excludes cancelled, future and pricing-error items. Not net profit or bank receipts. Independent of the analytics filters below.'))+'</p>'+
  '<p class="hint">'+html(configured?t('الهدف محفوظ لهذا الشهر.','Saved target for this month.'):t('الهدف الافتراضي لهذا الشهر: 10,000 د.ك.','Default target for this month: 10,000 DK.'))+'</p>'+
  (canEdit?'<div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="hint" style="flex:1;min-width:130px">'+html(t('تعديل هدف الشهر','Edit monthly target'))+'<input id="pawTargetAmount" type="number" min="0.001" max="999999999.999" step="0.001" value="'+F.format(goal)+'" style="display:block;width:100%;box-sizing:border-box"></label><button id="pawTargetSave" class="btn primary" type="button"'+(targetSaving?' disabled':'')+'>'+html(t('حفظ الهدف','Save target'))+'</button></div><div id="pawTargetMessage" class="hint" role="status"></div>':'');
+ panel.insertAdjacentHTML('beforeend',targetBookingHtml(model.lines,targetMonth,today,x));
+ if(el('pawBookingTargetCalc'))el('pawBookingTargetCalc').open=calcWasOpen;
+ if(el('pawBookingAvg'))el('pawBookingAvg').onchange=e=>{targetBookingManual=e.target.value;renderMonthlyTarget();if(el('pawBookingTargetCalc'))el('pawBookingTargetCalc').open=true;};
  el('pawTargetMonth').onchange=e=>{targetMonth=e.target.value;renderMonthlyTarget()};
  if(el('pawTargetSave'))el('pawTargetSave').onclick=async()=>{
   if(targetSaving||window.PAWAPP_AUTH?.access?.role!=='admin')return;

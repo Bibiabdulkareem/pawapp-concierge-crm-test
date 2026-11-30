@@ -2,21 +2,43 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const digits=s=>String(s||'').replace(/\D/g,'').replace(/^00965/,'965').replace(/^965(?=\d{8}$)/,'');
-let pets=[],links=[],loaded=false,loading=false;
+const digits=s=>String(s||'').normalize('NFKC').replace(/[\u0660-\u0669]/g,d=>String(d.charCodeAt(0)-0x660)).replace(/[\u06f0-\u06f9]/g,d=>String(d.charCodeAt(0)-0x6f0)).replace(/\D/g,'').replace(/^00/,'').replace(/^965(?=\d{8}$)/,'');
+const tr=(ar,en)=>window.PawI18n?.t(ar,en)??ar;
+const currentCases=()=>typeof db!=='undefined'&&Array.isArray(db.cases)?db.cases:(window.pawPetCases||[]);
+function legacyChoices(phone,cases,registry,caseLinks){
+ if(!/^\d{8,15}$/.test(phone))return [];
+ const covered=new Set(caseLinks.map(l=>String(l.case_id)));
+ for(const p of registry)if(p.source_case_id!=null)covered.add(String(p.source_case_id));
+ return cases.filter(c=>c.workflow_status!=='cancelled'&&digits(c.client_phone)===phone&&!covered.has(String(c.id))&&String(c.pet_type||'').trim()&&!/^(unknown|n\/a|null|غير محدد|غير معروف)$/i.test(String(c.pet_type).trim())).map(c=>({id:'legacy:'+c.id,source_case_id:c.id,pet_name:c.intake_details?.pet_name||'',pet_type:c.pet_type,breed:c.breed,verified:false}));
+}
+function choices(phone){
+ if(!/^\d{8,15}$/.test(phone))return [];
+ const own=pets.filter(p=>digits(p.customer_phone)===phone);
+ return own.concat(legacyChoices(phone,currentCases(),own,links));
+}
+function petLabel(p){
+ const kind=String(p.pet_type||'').toLowerCase();
+ const type=({dog:tr('كلب','Dog'),cat:tr('قط','Cat'),bird:tr('طائر','Bird'),rabbit:tr('أرنب','Rabbit'),other:tr('أخرى','Other')})[kind]||p.pet_type||tr('حيوان','Pet');
+ const legacy=String(p.id).startsWith('legacy:');
+ const name=p.pet_name&&!/^(\s*PAW-\d+|حيوان غير مسمى|Unnamed pet)/i.test(p.pet_name)?p.pet_name:'';
+ return [name||type,name?type:'',p.breed||'',legacy?tr('سجل سابق','Previous booking')+' PAW-'+String(p.source_case_id).padStart(4,'0'):''].filter(Boolean).join(' — ');
+}
+let pets=[],links=[],loaded=false,loading=false,loadJob=null;
 const client=()=>window.PAWAPP_AUTH?.client;
 function roleOK(){return ['admin','operations'].includes(document.body.dataset.pawRole)}
 async function load(){
- if(loading||!client())return;
+ if(loading)return loadJob;
+ if(!client())return;
  loading=true;
- try{
+ loadJob=(async()=>{try{
   const [a,b]=await Promise.all([client().from('test_pet_registry').select('*').order('created_at',{ascending:false}),client().from('test_pet_case_links').select('case_id,pet_id')]);
   if(a.error)throw a.error;if(b.error)throw b.error;
   pets=a.data||[];links=b.data||[];loaded=true;draw();
   // Populate existing-pet choices even if the employee entered the phone while the registry was loading.
   if($('cPhone'))$('cPhone').dispatchEvent(new Event('input',{bubbles:true}));
  }catch(e){if($('pawPetRegistryStatus'))$('pawPetRegistryStatus').textContent='تعذر تحميل السجل: '+e.message;}
- finally{loading=false;}
+ finally{loading=false;loadJob=null;}})();
+ return loadJob;
 }
 function draw(){
  const root=$('pawPetRegistryPanel');if(!root)return;
@@ -100,19 +122,40 @@ window.pawPetProfileData=function(phone,caseIds){
 };
 window.pawPetLinkNewCase=async function(caseId){
  if(!loaded)await load();
+ if(!loaded)throw Error(tr('تعذر قراءة سجل الحيوانات','Pet registry unavailable'));
  const phone=digits($('cPhone')?.value),selected=$('pawPetBookingSelect')?.value||'',name=$('pawPetBookingName')?.value.trim()||'';
- if(!phone||(!selected&&!name))return;
+ if(!/^\d{8,15}$/.test(phone))return;
+ const type=$('cPetType')?.value||null,breed=$('cBreed')?.value||null;
  let petId=selected;
- if(petId){
-  const pet=pets.find(x=>x.id===petId);
+ async function sourcePet(sourceId,details){
+  // A unique source_case_id prevents duplicate placeholder pets on retries.
+  const prior=await client().from('test_pet_registry').select('id,customer_phone').eq('source_case_id',sourceId).maybeSingle();
+  if(prior.error)throw prior.error;
+  if(prior.data){if(digits(prior.data.customer_phone)!==phone)throw Error('Pet owner mismatch');return prior.data.id;}
+  const {data,error}=await client().from('test_pet_registry').insert({customer_phone:phone,pet_name:details.pet_name||'PAW-'+String(sourceId).padStart(4,'0'),pet_type:details.pet_type||null,breed:details.breed||null,verified:!!details.pet_name,source_case_id:sourceId}).select('id').single();
+  if(error)throw error;return data.id;
+ }
+ if(selected.startsWith('legacy:')){
+  const sourceId=Number(selected.slice(7)),old=currentCases().find(c=>Number(c.id)===sourceId);
+  if(!old||old.workflow_status==='cancelled'||digits(old.client_phone)!==phone)throw Error('الحيوان المختار لا يتبع رقم العميل');
+  const oldLink=await client().from('test_pet_case_links').select('pet_id').eq('case_id',sourceId).maybeSingle();
+  if(oldLink.error)throw oldLink.error;
+  if(oldLink.data){
+   const owner=await client().from('test_pet_registry').select('id,customer_phone').eq('id',oldLink.data.pet_id).single();
+   if(owner.error||digits(owner.data?.customer_phone)!==phone)throw Error('Pet owner mismatch');
+   petId=owner.data.id;
+  }else{
+   petId=await sourcePet(sourceId,{pet_name:'',pet_type:old.pet_type,breed:old.breed});
+   const oldInsert=await client().from('test_pet_case_links').insert({case_id:sourceId,pet_id:petId});
+   if(oldInsert.error)throw oldInsert.error;
+  }
+ }else if(petId){
+  const pet=pets.find(x=>String(x.id)===petId);
   if(!pet||digits(pet.customer_phone)!==phone)throw Error('الحيوان المختار لا يتبع رقم العميل');
  }else{
-  const match=pets.find(x=>digits(x.customer_phone)===phone&&x.pet_name.trim().toLowerCase()===name.toLowerCase());
+  const match=name?pets.find(x=>digits(x.customer_phone)===phone&&x.pet_name.trim().toLowerCase()===name.toLowerCase()):null;
   if(match)petId=match.id;
-  else{
-   const {data,error}=await client().from('test_pet_registry').insert({customer_phone:phone,pet_name:name,pet_type:$('cPetType')?.value||null,breed:$('cBreed')?.value||null}).select('id').single();
-   if(error)throw error;petId=data.id;
-  }
+  else petId=await sourcePet(Number(caseId),{pet_name:name,pet_type:type,breed});
  }
  const {error}=await client().from('test_pet_case_links').insert({case_id:caseId,pet_id:petId});
  if(error)throw error;
@@ -125,22 +168,23 @@ function booking(){
  input.parentElement.insertAdjacentElement('afterend',wrap);
  const update=()=>{
   const phone=digits(input.value),sel=$('pawPetBookingSelect'),prev=sel.value;
-  sel.innerHTML='<option value=""><!--paw-i18n-->حيوان جديد أو غير مسجل</option>'+pets.filter(p=>digits(p.customer_phone)===phone).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.pet_name)+'</option>').join('');
+  sel.innerHTML='<option value="">'+esc(tr('حيوان جديد','New pet'))+'</option>'+choices(phone).map(p=>'<option value="'+esc(p.id)+'">'+esc(petLabel(p))+'</option>').join('');
   if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+  $('pawPetBookingName').disabled=!!sel.value;
  };
  input.addEventListener('input',update);
  $('pawPetBookingSelect').addEventListener('change',()=>{
   const selected=$('pawPetBookingSelect').value;
   $('pawPetBookingName').disabled=!!selected;
   if(!selected)return;
-  const pet=pets.find(x=>x.id===selected);
+  const pet=choices(digits(input.value)).find(x=>String(x.id)===selected);
   if(!pet)return;
   const type=$('cPetType'),breed=$('cBreed');
   const kind=String(pet.pet_type||'').toLowerCase();
   const normalized=({dog:'كلب',cat:'قط',bird:'طائر',rabbit:'أرنب',other:'أخرى'})[kind]||pet.pet_type;
   if(type&&[...type.options].some(o=>o.value===normalized))type.value=normalized;
   if(breed)breed.value=pet.breed||'';
- });update();
+ });document.addEventListener('paw-language-change',update);update();
 }
 
 document.addEventListener('DOMContentLoaded',()=>{

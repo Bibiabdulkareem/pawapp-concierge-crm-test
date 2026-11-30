@@ -314,7 +314,7 @@ for(const line of model.lines||[])for(const issue of line.issues||[])issueCounts
 if(issueBreakdown)issueBreakdown.innerHTML='<b><!--paw-i18n-->تفاصيل البنود المالية التي تحتاج مراجعة</b>'+(issueCounts.size?'<div class="hint">'+[...issueCounts].sort((a,b)=>b[1]-a[1]).map(([key,n])=>html(t(issueNames[key]||key,issueNamesEn[key]||key))+': '+n).join(' | ')+'</div>':'<div class="hint"><!--paw-i18n-->لا توجد تنبيهات مالية.</div>')+'<div class="hint"><!--paw-i18n-->هذه تنبيهات تدقيق، وليست متابعات موظفين. لا تُغلق تلقائياً دون تصحيح البيانات المصدرية.</div>';
 let status=el('financeStatus');if(!status){status=document.createElement('div');status.id='financeStatus';status.className='card';status.style.marginTop='10px';box.after(status);}status.innerHTML='<b><!--paw-i18n-->حسابات TEST — شامل الخدمة والنقل</b><div class="hint">'+(s.issueCount?html(s.issueCount+t(' بند يحتاج تأكيدًا أو مراجعة قبل إصدار التقرير. الأرقام لا تفترض أن النقل مدفوع.',' item(s) require confirmation or review before reporting. Figures do not assume transport has been paid.')):html(t('تمت مطابقة إجمالي الأسعار مع مجموع حصة PawApp وحصص الشركات.','Total prices match the combined PawApp and provider shares.')))+'</div>';
 const recent=el('dashboardRecentCards');if(recent)recent.innerHTML=snapshot.cases.slice().reverse().slice(0,3).map(c=>{const lines=linesFor(c.id),sum=F.summarize(lines),pending=lines.some(actionable);return '<div class="card provider"><h3>'+html(c.client_name)+'</h3><p>'+caseCode(c.id)+'</p><div class="hint">'+html(c.service_name||c.requested_service||'')+'</div><div class="miniGrid"><div class="mini"><span><!--paw-i18n-->الإجمالي شامل النقل</span><b>'+cash(sum.total)+'</b></div><div class="mini"><span><!--paw-i18n-->حصة PawApp</span><b>'+cash(sum.paw)+'</b></div></div><div class="hint">'+(pending?lines.filter(actionable).map(l=>html((l.component==='transport'?'النقل: ':'الخدمة: ')+detail(l))).join('<br>'):'لا يوجد إجراء مالي متبقٍ')+'</div><div class="actions"><button class="btn soft" onclick="openCaseDetails(\''+c.id+'\')"><!--paw-i18n-->فتح العملية</button></div></div>';}).join('');
-try{renderHomeEmployeeOverview();}catch(e){console.warn('Home employee overview unavailable',e);}try{renderHomeUrgent();}catch(e){console.warn('Home reminders unavailable',e);}orderHomeSections();
+try{renderHomeEmployeeOverview();}catch(e){console.warn('Home employee overview unavailable',e);}orderHomeSections();
 }
 
 let homeStaffMonth='';
@@ -334,17 +334,11 @@ function renderHomeEmployeeOverview(){
  el('pheOpen').onclick=()=>{epTab='performance';window.showPage('admin');};
 }
 
-function homeUrgentCounts(events,today){
- const buckets={followups:new Set(),appointments:new Set(),payments:new Set()};
- for(const event of events){
-  if(!event.caseId||!event.day)continue;
-  const id=String(event.caseId);
-  if(event.kind==='followup'&&event.day<=today)buckets.followups.add(id);
-  if(event.kind==='booking'&&event.day===today&&!event.preferred&&!event.dateOnly)buckets.appointments.add(id);
-  if(event.kind==='transport'&&event.day===today&&!event.completed)buckets.appointments.add(id);
-  if(event.kind==='payment'&&event.day<=today)buckets.payments.add(id);
- }
- return Object.fromEntries(Object.entries(buckets).map(([key,ids])=>[key,ids.size]));
+// Mirror the existing follow-up screen after its authoritative render.
+// The archived intake queue is deliberately separate from actionable work.
+function homeFollowupCounts(read){
+ const count=id=>{const raw=String(read(id)??'').trim();return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;};
+ return {finance:count('fuFinance'),appointments:count('fuAppointments'),missing:count('fuMissing'),intake:count('fuIntake'),urgent:count('kNeedsFollowup')};
 }
 function renderHomeUrgent(){
  const host=el('dashboard');if(!host||!snapshot||!model)return;
@@ -352,13 +346,13 @@ function renderHomeUrgent(){
  let card=el('pawHomeUrgent');
  if(!window.PAWAPP_AUTH?.session||!['admin','operations','accountant'].includes(role)){card?.remove();return;}
  if(!card){card=document.createElement('section');card.id='pawHomeUrgent';card.className='card';card.style.cssText='margin:0 0 16px;min-width:0;padding:clamp(12px,2vw,20px)';host.querySelector('.title')?.after(card);}
- const today=localDate(),counts=homeUrgentCounts(calBuild(snapshot,model,today),today);
- const item=(key,a,b,n,color)=>'<button type="button" data-pau="'+key+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:start;padding:12px;min-width:0;border:1px solid #e0e7f0;border-radius:12px;background:'+color+';color:#17345e;cursor:pointer"><span class="hint">'+html(t(a,b))+'</span><b style="font-size:23px">'+n+'</b><small>'+html(t('عرض التفاصيل','View details'))+'</small></button>';
- const target=srAllowed()&&!targetError&&targetRows?monthlyTargetStats(model.lines,today.slice(0,7),today,targetRows.get(today.slice(0,7))??10000000n):null;
- card.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء اليوم','Needs attention today'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+item('followups','متابعات اليوم والمتأخرة','Follow-ups due today or overdue',counts.followups,counts.followups?'#fff2de':'#f3f6fa')+item('appointments','مواعيد ونقل اليوم','Today’s appointments & transport',counts.appointments,'#eff6ff')+item('payments','دفعات اليوم والمتأخرة','Payments due today or overdue',counts.payments,counts.payments?'#fff0ee':'#f3f6fa')+'</div>'+(target&&target.remaining>0n?'<p class="hint" style="margin:10px 0 0">'+html(t('المطلوب يومياً لتحقيق الهدف الشهري: ','Daily amount needed for the monthly target: '))+html(target.daily===null?'—':cash(target.daily))+'</p>':'')+'<p class="hint" style="margin:8px 0 0">'+html(t('عدد العمليات المختلفة لكل فئة حسب توقيت الكويت؛ قد تظهر العملية في أكثر من فئة.','Distinct cases per category in Kuwait time; a case may appear in multiple categories.'))+'</p>';
- card.querySelectorAll('[data-pau]').forEach(b=>b.onclick=async()=>{const key=b.dataset.pau;if(key==='appointments'){calSelected=today;calView='day';calType='all';calEmployee='all';calProvider='all';calWholeMonth=false;await window.showPage('smartcalendar');renderCalendar();}else {await window.showPage('followups');if(key==='payments')el('followupFinanceList')?.scrollIntoView({block:'start'});}});
+ const counts=homeFollowupCounts(id=>el(id)?.textContent),today=localDate();
+ const item=(key,a,b,n,color)=>'<button type="button" data-pau="'+key+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:start;padding:12px;min-width:0;border:1px solid #e0e7f0;border-radius:12px;background:'+color+';color:#17345e;cursor:pointer"><span class="hint">'+html(t(a,b))+'</span><b style="font-size:23px">'+(n??'—')+'</b><small>'+html(t('عرض التفاصيل','View details'))+'</small></button>';
+ card.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء الآن','Needs attention now'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><p class="hint" style="margin:6px 0">'+html(t('إجمالي العمليات التي تحتاج متابعة: ','Distinct cases requiring follow-up: '))+'<b>'+(counts.urgent??'—')+'</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+item('finance','الإجراءات المالية المطلوبة','Financial actions required',counts.finance,counts.finance?'#fff0ee':'#f3f6fa')+item('appointments','مواعيد تحتاج متابعة','Appointments requiring follow-up',counts.appointments,'#eff6ff')+item('missing','بيانات مهمة ناقصة','Missing essential information',counts.missing,counts.missing?'#fff2de':'#f3f6fa')+'</div><button type="button" data-pau="intake" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:9px 12px;border:1px solid #e0e7f0;background:#f8fafc;border-radius:10px;color:#526785;cursor:pointer"><span>'+html(t('استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة','Pet information — saved review list'))+'<small style="display:block">'+html(t('ليست من مهام المتابعة العاجلة','Excluded from urgent follow-up tasks'))+'</small></span><b>'+(counts.intake??'—')+'</b></button><p class="hint" style="margin:8px 0 0">'+html(t('نفس أرقام صفحة المتابعة؛ قد تظهر العملية في أكثر من فئة.','Same counts as the Follow-up page; a case can appear in more than one category.'))+'</p>';
+ const destinations={finance:'followupFinanceList',appointments:'followupAppointmentList',missing:'followupMissingList',intake:'followupIntakeDetails'};
+ card.querySelectorAll('[data-pau]').forEach(b=>b.onclick=async()=>{const key=b.dataset.pau;await window.showPage('followups');const node=el(destinations[key]);if(!node)return;if(key==='intake')node.open=true;node.style.scrollMarginTop='120px';node.scrollIntoView({block:'start',behavior:'auto'});});
 }
-
+ 
 function orderHomeSections(){
  const host=el('dashboard');if(!host)return;
  for(const id of ['pawHomeSources','pawMarketingShortcut','pawHomeEmployees']){const node=el(id);if(node?.parentElement===host)host.appendChild(node);}
@@ -677,6 +671,7 @@ function renderFollowups(){
  set('followupNavBadge',pending.size);
  if(el('followupNavBadge'))el('followupNavBadge').style.display=pending.size?'inline-block':'none';
  set('kNeedsFollowup',pending.size);
+ try{renderHomeUrgent();}catch(e){console.warn('Home follow-up mirror unavailable',e);}
 }
 function isArchivedHistoricalCaseForTable(c){return String(c.workflow_status)==='closed'&&c.client_paid===true&&/\[BULK_IMPORT:2026:(?:7|8|9):ROW:\d+\]/.test(String(c.notes||''));}
 function renderCases(){

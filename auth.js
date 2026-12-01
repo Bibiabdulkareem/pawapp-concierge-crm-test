@@ -147,13 +147,77 @@
     return window.PAWAPP_AUTH?.access?.role === 'admin';
   };
 
-  async function enterApp(session) {
+  // TEST pilot: require TOTP in the UI first. Server-side enforcement is a separate migration.
+  let mfaPending=false, entering=null;
+  const mfaText=(ar,en)=>document.documentElement.lang==='en'?en:ar;
+  async function checked(promise){const r=await promise;if(r.error)throw r.error;return r.data;}
+  function showMfa(factor){
+    mfaPending=true;
+    const gate=el('authGate'),card=gate.querySelector('.authCard');
+    gate.classList.remove('hidden');
+    gate.style.overflowY='auto';gate.style.alignItems='safe center';
+    card.style.maxHeight='100%';card.style.overflowY='auto';
+    for(const child of card.children)if(child.id!=='pawMfaPanel')child.hidden=true;
+    let panel=el('pawMfaPanel');if(!panel){panel=document.createElement('section');panel.id='pawMfaPanel';card.append(panel);}
+    panel.replaceChildren();
+    const add=(tag,txt,parent=panel)=>{const n=document.createElement(tag);n.textContent=txt;parent.append(n);return n;};
+    add('h1','PawApp Concierge — TEST');
+    add('h2',mfaText('التحقق بخطوتين','Two-step verification'));
+    const help=add('p',factor?mfaText('أدخلي الرمز الحالي من تطبيق المصادقة.','Enter the current code from your authenticator.'):mfaText('فعّلي تطبيق المصادقة أول مرة. لا تشاركين رمز الإعداد أو رمز الدخول مع أي شخص.','Set up an authenticator for the first time. Never share your setup key or code.'));
+    const error=add('p','');error.setAttribute('role','status');
+    const form=add('form','');form.hidden=!factor;
+    const label=add('label',mfaText('رمز التحقق (6 أرقام)','Verification code (6 digits)'),form);
+    const code=add('input','',form);code.id='pawMfaCode';label.htmlFor=code.id;code.type='text';code.inputMode='numeric';code.autocomplete='one-time-code';code.maxLength=6;code.pattern='[0-9]{6}';code.required=true;code.style.cssText='width:100%;margin:8px 0 12px;padding:12px;font-size:20px;text-align:center';
+    const verify=add('button',mfaText('تحقق ودخول','Verify and sign in'),form);verify.type='submit';verify.className='btn primary';verify.style.width='100%';
+    let current=factor;
+    form.onsubmit=async ev=>{ev.preventDefault();if(!current||verify.disabled)return;const value=code.value.trim();if(!/^\d{6}$/.test(value))return;verify.disabled=true;error.textContent='';
+      try{
+        const challenge=await checked(sb.auth.mfa.challenge({factorId:current.id}));
+        await checked(sb.auth.mfa.verify({factorId:current.id,challengeId:challenge.id,code:value}));
+        const assurance=await checked(sb.auth.mfa.getAuthenticatorAssuranceLevel());if(assurance.currentLevel!=='aal2'||assurance.nextLevel!=='aal2')throw new Error('MFA verification not confirmed');
+        code.value='';panel.replaceChildren();location.reload();
+      }catch(e){code.value='';error.textContent=mfaText('تعذر التحقق. تأكدي من الرمز والوقت في الهاتف وجربي رمزاً جديداً.','Verification failed. Check your device time and try a new code.');}
+      finally{verify.disabled=false;}
+    };
+    if(!factor){
+      const setup=add('button',mfaText('إعداد Authenticator','Set up authenticator'));setup.type='button';setup.className='btn primary';setup.style.cssText='width:100%;margin-bottom:12px';
+      setup.onclick=async()=>{if(setup.disabled)return;setup.disabled=true;error.textContent='';
+        try{
+          const list=await checked(sb.auth.mfa.listFactors());
+          const verified=list.totp?.find(f=>f.status==='verified');if(verified){showMfa(verified);return;}
+          for(const f of list.all||[])if(f.factor_type==='totp'&&f.status==='unverified')await checked(sb.auth.mfa.unenroll({factorId:f.id}));
+          const data=await checked(sb.auth.mfa.enroll({factorType:'totp',friendlyName:'PawApp Concierge TEST'}));current={id:data.id};
+          const setupBox=document.createElement('div');panel.insertBefore(setupBox,form);
+          add('p',mfaText('امسحي QR بتطبيق المصادقة، أو انسخي مفتاح الإعداد يدوياً إذا تستخدمين نفس الهاتف.','Scan the QR code or manually enter the setup key if using the same phone.'),setupBox);
+          const qr=String(data.totp?.qr_code||'');if(qr.startsWith('data:image/svg+xml')){const img=document.createElement('img');img.src=qr;img.alt='Authenticator QR';img.style.cssText='display:block;width:180px;max-width:100%;margin:0 auto 12px';setupBox.append(img);}
+          const key=add('code',data.totp.secret,setupBox);key.dir='ltr';key.style.cssText='display:block;overflow-wrap:anywhere;user-select:all;padding:10px;background:#eef4ff;margin-bottom:10px';
+          setup.remove();form.hidden=false;help.textContent=mfaText('بعد إضافة الحساب، اكتبي الرمز من تطبيق المصادقة.','After adding the account, enter the code from your authenticator.');
+        }catch(e){error.textContent=mfaText('تعذر إعداد المصادقة. تأكدي من تفعيل TOTP في إعدادات TEST أو تواصلي مع الإدارة.','Could not set up MFA. Check TOTP settings or contact the administrator.');setup.disabled=false;}
+      };
+    }
+    const note=add('p',mfaText('إذا فقدتي جهاز المصادقة، تواصلي مع الإدارة لاستعادة الدخول بعد التحقق من هويتج.','If you lose your authenticator, contact the administrator for identity-verified recovery.'));note.style.marginTop='12px';
+    const exit=add('button',mfaText('خروج','Sign out'));exit.className='btn soft';exit.type='button';exit.onclick=async()=>{exit.disabled=true;await sb.auth.signOut({scope:'local'});location.reload();};
+  }
+  function enterApp(session){
+    if(appLoaded||mfaPending)return Promise.resolve();
+    if(entering)return entering;
+    entering=enterAppChecked(session).finally(()=>{entering=null;});
+    return entering;
+  }
+  async function enterAppChecked(session) {
     const access = await verifyAccess(session.user);
     if (!access) {
       await sb.auth.signOut();
       throw new Error('هذا الإيميل ما عنده Access للنظام.');
     }
 
+    const assurance=await checked(sb.auth.mfa.getAuthenticatorAssuranceLevel());
+    if(assurance.currentLevel!=='aal2'||assurance.nextLevel!=='aal2'){
+      const factors=await checked(sb.auth.mfa.listFactors());
+      if(el('authPassword'))el('authPassword').value='';
+      showMfa(factors.totp?.find(f=>f.status==='verified')||null);
+      return;
+    }
     window.PAWAPP_AUTH = {
       client: sb,
       session,
@@ -187,8 +251,8 @@
       setMessage('اكتبي الإيميل.');
       return;
     }
-    if (password.length < 8) {
-      setMessage('الباسورد لازم يكون 8 أحرف أو أكثر.');
+    if (mode === 'activate' ? password.length < 12 : !password) {
+      setMessage(mode==='activate'?mfaText('الباسورد الجديد لازم يكون 12 حرفاً أو أكثر.','New password must be at least 12 characters.'):mfaText('اكتبي كلمة المرور.','Enter your password.'));
       return;
     }
 
@@ -317,7 +381,7 @@
         if (updated.error) throw updated.error;
         status('تم تحديث صلاحية '+employee.data.name+' بنجاح. حساب الدخول الحالي والباسورد ما تغيروا.');
       } else {
-        if (password.length < 8) throw new Error('الباسورد المؤقت لازم يكون 8 أحرف أو أكثر.');
+        if (password.length < 12) throw new Error('الباسورد المؤقت لازم يكون 12 حرفاً أو أكثر.');
         let result;
         if (existing) {
           result = await sb.from('test_employee_access')
@@ -379,8 +443,8 @@
     const confirmPassword = el('myConfirmPassword')?.value || '';
     const message = el('myPasswordMessage');
 
-    if (newPassword.length < 8) {
-      if (message) message.textContent=t('الباسورد الجديد لازم يكون 8 أحرف أو أكثر.');
+    if (newPassword.length < 12) {
+      if (message) message.textContent=t('الباسورد الجديد لازم يكون 12 حرفاً أو أكثر.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -421,13 +485,11 @@
     if (gate) gate.classList.remove('hidden');
   }
 
-  sb.auth.onAuthStateChange(async (event, session) => {
-    if (event === 'SIGNED_IN' && session && !appLoaded) {
-      try {
-        await enterApp(session);
-      } catch (e) {
-        setMessage(String(e?.message || 'تعذر التحقق من الصلاحية.'));
-      }
+  sb.auth.onAuthStateChange((event, session) => {
+    // Do not call Auth APIs while the auth callback lock is held.
+    if(event==='SIGNED_OUT'&&appLoaded){setTimeout(()=>location.reload(),0);return;}
+    if(event==='SIGNED_IN'&&session&&!appLoaded&&!authBusy&&!mfaPending){
+      setTimeout(()=>enterApp(session).catch(e=>setMessage(String(e?.message||'تعذر التحقق من الصلاحية.'))),0);
     }
   });
 

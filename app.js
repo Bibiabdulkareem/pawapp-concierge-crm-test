@@ -1032,7 +1032,7 @@ window.sourceLabel = function(src){
     let crmPage=1,crmSourceFilter='all',crmLastQuery='';
     function crmSourceKey(value){
       const raw=String(value||'').trim().toLowerCase().replace(/[ _-]+/g,'');
-      const map={whatsapp:'whatsapp','واتساب':'whatsapp','واتسآب':'whatsapp',instagram:'instagram','انستقرام':'instagram','إنستغرام':'instagram',facebook:'facebook','فيسبوك':'facebook',tiktok:'tiktok','تيكتوك':'tiktok',snapchat:'snapchat',call:'call',phone:'call','استشارههاتفيه':'call','استشارةهاتفية':'call',referral:'referral','توصية':'referral',direct:'direct',walkin:'direct',existingcustomer:'existing',google:'google',bookingform:'booking',bookingformtest:'booking',petinformationform:'petform'};
+      const map={whatsapp:'whatsapp',whatsappquick:'whatsapp','واتساب':'whatsapp','واتسآب':'whatsapp',instagram:'instagram','انستقرام':'instagram','إنستغرام':'instagram',facebook:'facebook','فيسبوك':'facebook',tiktok:'tiktok','تيكتوك':'tiktok',snapchat:'snapchat',call:'call',phone:'call',phonecall:'call','استشارههاتفيه':'call','استشارةهاتفية':'call',referral:'referral','توصية':'referral',direct:'direct',walkin:'direct',existingcustomer:'existing',google:'google',bookingform:'booking',bookingformtest:'booking',petinformationform:'petform'};
       return map[raw]||'unknown';
     }
     function crmSourceLabel(key,t){
@@ -1329,6 +1329,20 @@ window.sourceLabel = function(src){
         const content=node('div',undefined,'',external);
         const statusLabels={verified:['موثقة','Verified'],pending:['قيد المراجعة','Pending'],rejected:['مرفوضة','Rejected'],monthly:['شهري','Monthly'],yearly:['سنوي','Yearly'],one_time:['مرة واحدة','One-time'],none:['بدون','None'],active:['فعال','Active'],expired:['منتهي','Expired'],cancelled:['ملغى','Cancelled'],unpaid:['غير مدفوع','Unpaid'],paid:['مدفوع','Paid'],failed:['فشل الدفع','Failed']};
         const label=v=>statusLabels[v]?t(...statusLabels[v]):'—';
+        function petStatusBadge(parent,value,kind){
+          const known={
+            verified:['#e5f5eb','#17643b','✓'],active:['#e5f5eb','#17643b','✓'],paid:['#e5f5eb','#17643b','✓'],
+            pending:['#fff2d9','#815400','◷'],unpaid:['#fff2d9','#815400','!'],
+            expired:['#fde9e7','#a12d24','◷'],cancelled:['#fde9e7','#a12d24','×'],rejected:['#fde9e7','#a12d24','×'],failed:['#fde9e7','#a12d24','×'],
+            monthly:['#eaf0fb','#24477e','▦'],yearly:['#eaf0fb','#24477e','▦'],one_time:['#eaf0fb','#24477e','1'],
+            none:['#eef1f5','#566477','–']
+          };
+          const [bg,fg,icon]=known[value]||['#eef1f5','#566477','?'];
+          const text=value==='none'?(kind==='subscription'?t('بدون اشتراك','No subscription'):kind==='payment'?t('لا توجد دفعة','No payment'):label(value)):value==='pending'&&kind==='payment'?t('الدفع معلق','Payment pending'):label(value);
+          const pill=node('span',undefined,'',parent);pill.style.cssText='display:inline-flex;align-items:center;gap:5px;background:'+bg+';color:'+fg+';padding:5px 8px;border-radius:999px;font-size:12px;font-weight:750;line-height:1.35;max-width:100%;overflow-wrap:anywhere';
+          const symbol=node('span',icon,'',pill);symbol.setAttribute('aria-hidden','true');node('span',text,'',pill);
+          return pill;
+        }
         const errors={
           customer_not_found:['العميل غير مسجل في تطبيق PawApp بهذا الرقم.','No PawApp account found for this phone.'],
           phone_invalid:['رقم الهاتف غير صالح للبحث.','Invalid phone number.'],
@@ -1364,16 +1378,38 @@ window.sourceLabel = function(src){
             node('p',t('العميل مسجل في PawApp','Registered in PawApp')+' · '+cards.length+' '+t('بطاقة','card(s)'),'hint',content);
             if(d.customer.other_accounts_with_this_number>0)node('p',t('يوجد أكثر من حساب بهذا الرقم؛ البطاقات المعروضة تخص الحساب الذي أعاده التطبيق.','Multiple accounts use this number; cards shown belong to the returned account.'),'hint',content);
             if(!cards.length)node('p',t('لا توجد بطاقات Pet ID مسجلة.','No Pet ID cards registered.'),'hint',content);
+            if(cards.length){
+              const count=status=>cards.filter(p=>p.subscription?.status===status).length;
+              const overview=node('div',undefined,'',content);overview.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';
+              for(const [status,ar,en,color] of [['active','فعال','Active','#17643b'],['expired','منتهي','Expired','#a12d24'],['unpaid','غير مدفوع','Unpaid','#815400'],['none','بدون اشتراك','No subscription','#566477'],['cancelled','ملغى','Cancelled','#a12d24']]){
+                const n=count(status);if(!n)continue;const x=node('span',t(ar,en)+' '+n,'',overview);x.style.cssText='font-size:12px;font-weight:700;color:'+color+';padding:4px 8px;border:1px solid currentColor;border-radius:9px';
+              }
+            }
             for(const p of cards){
-              const card=node('div',undefined,'',content);card.style.cssText='border:1px solid #dce5f2;border-radius:10px;padding:10px;margin:8px 0';
-              node('b',(p.name||t('حيوان بدون اسم','Unnamed pet'))+' · Pet ID '+(p.pet_id_number||'—'),'',card);
-              node('p',t('التوثيق: ','Verification: ')+label(p.verification),'hint',card);
+              const card=node('div',undefined,'',content);card.style.cssText='border:1px solid #dce5f2;border-radius:12px;padding:12px;margin:8px 0;min-width:0';
+              const head=node('div',undefined,'',card);head.style.cssText='display:flex;align-items:center;gap:9px;min-width:0;margin-bottom:9px';
+              const paw=node('span',undefined,'',head);paw.style.cssText='display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;background:#eaf0fb;color:#24477e;border-radius:10px;flex:none';crmIconNode(paw,'pets');
+              const identity=node('div',undefined,'',head);identity.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';
+              node('b',p.name||t('حيوان بدون اسم','Unnamed pet'),'',identity);const number=node('div','Pet ID #'+(p.pet_id_number||'—'),'hint',identity);number.dir='ltr';number.style.textAlign='start';
               const sub=p.subscription||{};
-              node('p',t('الاشتراك: ','Subscription: ')+label(sub.type)+' · '+label(sub.status),'hint',card);
-              node('p',t('الدفع: ','Payment: ')+label(sub.payment_status)+(sub.amount!=null?' · '+sub.amount+' '+t('د.ك','DK'):''),'hint',card);
-              if(sub.plan_ar||sub.plan_en)node('p',t(sub.plan_ar||sub.plan_en,sub.plan_en||sub.plan_ar),'hint',card);
-              if(sub.start_date||sub.end_date)node('p',t('من ','From ')+dt(sub.start_date)+t(' إلى ',' to ')+dt(sub.end_date),'hint',card);
-              if(typeof sub.auto_renew==='boolean')node('p',t('التجديد التلقائي: ','Auto-renew: ')+(sub.auto_renew?t('نعم','Yes'):t('لا','No')),'hint',card);
+              const fields=node('div',undefined,'',card);fields.style.cssText='display:grid;gap:7px';
+              function statusRow(title,values){
+                const line=node('div',undefined,'',fields);line.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap';
+                const caption=node('span',title,'hint',line);caption.style.fontWeight='650';
+                const tags=node('div',undefined,'',line);tags.style.cssText='display:flex;flex-wrap:wrap;gap:5px;align-items:center';
+                for(const [value,kind] of values)petStatusBadge(tags,value,kind);
+                return tags;
+              }
+              statusRow(t('توثيق البطاقة','Card verification'),[[p.verification,'verification']]);
+              statusRow(t('الاشتراك','Subscription'),[...(sub.type&&sub.type!=='none'?[[sub.type,'type']]:[]),[sub.status,'subscription']]);
+              const payment=statusRow(t('الدفع','Payment'),[[sub.payment_status,'payment']]);
+              if(sub.amount!=null){const amount=node('b',sub.amount+' '+t('د.ك','DK'),'',payment);amount.style.fontSize='12px';}
+              const more=node('details',undefined,'',card);more.style.cssText='border-top:1px solid #edf1f5;padding-top:8px;margin-top:10px';
+              const summary=node('summary',t('تفاصيل الاشتراك','Subscription details'),'',more);summary.style.cssText='font-size:12px;font-weight:700;color:#24477e;cursor:pointer';
+              if(sub.plan_ar||sub.plan_en)node('p',t(sub.plan_ar||sub.plan_en,sub.plan_en||sub.plan_ar),'hint',more);
+              if(sub.start_date||sub.end_date)node('p',t('من ','From ')+dt(sub.start_date)+t(' إلى ',' to ')+dt(sub.end_date),'hint',more);
+              if(typeof sub.auto_renew==='boolean')node('p',t('التجديد التلقائي: ','Auto-renew: ')+(sub.auto_renew?t('نعم','Yes'):t('لا','No')),'hint',more);
+              if(!sub.plan_ar&&!sub.plan_en&&!sub.start_date&&!sub.end_date&&typeof sub.auto_renew!=='boolean')node('p',t('لا توجد تفاصيل إضافية.','No additional details.'),'hint',more);
             }
             node('p',t('بيانات مباشرة من تطبيق PawApp للعرض فقط؛ لا تُضاف إلى عدد الحيوانات الداخلي أو حسابات الكونسيرج.','Live lookup from PawApp, read-only; excluded from internal pet counts and Concierge accounts.'),'hint',content);
             button(t('تحديث البطاقات','Refresh cards'),loadExternal,content);

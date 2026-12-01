@@ -40,32 +40,60 @@ async function load(){
  finally{loading=false;loadJob=null;}})();
  return loadJob;
 }
+function customerOptions(cases){
+ const map=new Map();
+ for(const c of cases){const phone=digits(c.client_phone);if(!/^\d{8,15}$/.test(phone))continue;
+ const name=String(c.client_name||'').trim();const good=name&&!/^(?:n\/?a|unknown|بدون اسم|غير محدد)$/i.test(name)&&!/^\+?\d+$/.test(name);
+ if(!map.has(phone)||good&&!map.get(phone).name)map.set(phone,{phone,name:good?name:''});
+ }
+ return [...map.values()].sort((a,b)=>(a.name||a.phone).localeCompare(b.name||b.phone));
+}
+let selectedCustomer='';
 function draw(){
  const root=$('pawPetRegistryPanel');if(!root)return;
- const linked=new Set(links.map(x=>x.pet_id));
- const linkedCases=new Set(links.map(x=>String(x.case_id)));
- const unlinked=pets.filter(p=>!linked.has(p.id)).length;
+ const options=customerOptions(currentCases()),query=String($('pawPetCustomerSearch')?.value||'').trim().toLowerCase(),qphone=digits(query);
+ const chosen=options.find(x=>x.phone===selectedCustomer);
+ const matches=options.filter(x=>!query||x.name.toLowerCase().includes(query)||(qphone&&x.phone.includes(qphone)));
+ const selector=$('pawPetCustomerSelect');
+ if(selector){selector.replaceChildren(new Option(tr('اختاري العميل','Choose customer'),''));
+ for(const x of matches){selector.add(new Option((x.name||tr('بدون اسم','Unnamed'))+' — '+x.phone,x.phone));}
+ if(chosen&&!matches.some(x=>x.phone===chosen.phone))selector.add(new Option((chosen.name||tr('بدون اسم','Unnamed'))+' — '+chosen.phone,chosen.phone));
+ selector.value=chosen?.phone||'';}
+ const editor=$('pawPetEditor');if(editor)editor.hidden=!chosen;
+ const input=$('pawPetPhone');if(input)input.value=chosen?.phone||'';
+ const own=chosen?pets.filter(p=>digits(p.customer_phone)===chosen.phone):[];
+ const linked=new Set(links.map(x=>String(x.pet_id))),linkedCases=new Set(links.map(x=>String(x.case_id)));
  const stat=$('pawPetRegistryStatus');
- if(stat)stat.textContent='حيوانات موثقة: '+pets.filter(p=>p.verified!==false).length+' | حيوانات مبدئية بانتظار الاسم والتأكيد: '+pets.filter(p=>p.verified===false).length+' | حجوزات مرتبطة: '+links.length+' | ملفات بدون حجز: '+unlinked+'. لا تُحسب الملفات المبدئية ضمن العدد المؤكد.';
+ if(stat)stat.textContent=chosen?tr('العميل: ','Customer: ')+(chosen.name||chosen.phone)+' · '+tr('حيوانات مؤكدة: ','Confirmed pets: ')+own.filter(p=>p.verified!==false).length+' · '+tr('بانتظار التأكيد: ','Pending confirmation: ')+own.filter(p=>p.verified===false).length:tr('اختاري العميل أولاً لعرض حيواناته أو تسجيل حيوان جديد.','Choose a customer to view or add pets.');
  const list=$('pawPetRegistryList');
- if(list)list.innerHTML=pets.slice(0,35).map(p=>'<div style="padding:7px;border-bottom:1px solid #e5e9f0">'+esc(p.pet_name)+' — '+esc(p.pet_type||'نوع غير مسجل')+' — '+esc(p.customer_phone)+' <span class="hint">'+(linked.has(p.id)?'مرتبط بحجز':'بانتظار ربط حجز')+'</span></div>').join('')||'<div class="hint"><!--paw-i18n-->ما تم توثيق أي حيوان بهوية مستقلة حتى الآن. البيانات القديمة باقية كما هي.</div>';
- const c=$('pawPetCaseId');if(c){const keep=c.value;c.innerHTML='<option value=""><!--paw-i18n-->اختاري العملية</option>';window.pawPetCases?.forEach(x=>{if(linkedCases.has(String(x.id)))return;const o=document.createElement('option');o.value=x.id;o.textContent='PAW-'+String(x.id).padStart(4,'0')+' — '+(x.client_name||'بدون اسم')+' — '+(x.client_phone||'بدون رقم');c.appendChild(o)});c.value=keep;}
- const p=$('pawPetExisting');if(p){const keep=p.value;p.innerHTML='<option value=""><!--paw-i18n-->اختاري الحيوان المسجل</option>'+pets.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.pet_name)+' — '+esc(x.customer_phone)+'</option>').join('');p.value=keep;}
+ if(list)list.innerHTML=chosen?(own.map(p=>'<div style="padding:7px;border-bottom:1px solid #e5e9f0">'+esc(petLabel(p))+' <span class="hint">'+esc(linked.has(String(p.id))?tr('مرتبط بحجز','Linked to booking'):tr('بدون حجز مرتبط','No linked booking'))+'</span></div>').join('')||'<div class="hint">'+esc(tr('لا توجد حيوانات مسجلة لهذا العميل.','No registered pets for this customer.'))+'</div>'):'';
+ const c=$('pawPetCaseId');if(c){const keep=c.value;c.replaceChildren(new Option(tr('اختاري العملية','Choose booking'),''));if(chosen)currentCases().filter(x=>digits(x.client_phone)===chosen.phone&&!linkedCases.has(String(x.id))&&x.workflow_status!=='cancelled').forEach(x=>c.add(new Option('PAW-'+String(x.id).padStart(4,'0')+' — '+(x.service_name||''),String(x.id))));c.value=[...c.options].some(o=>o.value===keep)?keep:'';}
+ const p=$('pawPetExisting');if(p){const keep=p.value;p.replaceChildren(new Option(tr('اختاري الحيوان المسجل','Choose registered pet'),''));own.forEach(x=>p.add(new Option(petLabel(x),String(x.id))));p.value=[...p.options].some(o=>o.value===keep)?keep:'';}
 }
 function ensure(){
  if($('pawPetRegistryPanel'))return;
  const crm=$('crmCustomerList');if(!crm)return;
  const panel=document.createElement('section');panel.id='pawPetRegistryPanel';panel.className='card';panel.style.margin='12px 0';
- panel.innerHTML='<h3><!--paw-i18n-->سجل الحيوانات المؤكد — TEST</h3><div class="hint" id="pawPetRegistryStatus"><!--paw-i18n-->جارٍ تحميل الحيوانات الموثقة...</div><div class="hint"><!--paw-i18n-->كل حيوان له ملف مستقل. لا ندمج حيوانين متشابهين ولا نحوّل بيانات قديمة إلى حيوانات مؤكدة تلقائياً.</div><div id="pawPetRegistryList"></div><div id="pawPetEditor" style="margin-top:12px"><h4><!--paw-i18n-->توثيق حيوان جديد</h4><div class="grid2"><div class="field"><label><!--paw-i18n-->رقم هاتف العميل</label><input id="pawPetPhone" inputmode="tel" placeholder="رقم العميل"></div><div class="field"><label><!--paw-i18n-->اسم الحيوان</label><input id="pawPetName" placeholder="اسم الحيوان"></div><div class="field"><label><!--paw-i18n-->نوع الحيوان</label><input id="pawPetType" placeholder="Dog / Cat"></div><div class="field"><label><!--paw-i18n-->السلالة</label><input id="pawPetBreed" placeholder="اختياري"></div></div><button class="btn primary" id="pawPetAdd"><!--paw-i18n-->تسجيل حيوان بهوية مستقلة</button><h4><!--paw-i18n-->ربط حيوان مسجل بعملية قديمة</h4><div class="grid2"><div class="field"><label><!--paw-i18n-->الحيوان</label><select id="pawPetExisting"></select></div><div class="field"><label><!--paw-i18n-->العملية</label><select id="pawPetCaseId"></select></div></div><button class="btn" id="pawPetLink"><!--paw-i18n-->ربط الحيوان بالعملية</button></div>';
+ panel.innerHTML='<h3><!--paw-i18n-->سجل الحيوانات المؤكد — TEST</h3><div class="hint" id="pawPetRegistryStatus"><!--paw-i18n-->جارٍ تحميل الحيوانات الموثقة...</div><div class="hint"><!--paw-i18n-->كل حيوان له ملف مستقل. لا ندمج حيوانين متشابهين ولا نحوّل بيانات قديمة إلى حيوانات مؤكدة تلقائياً.</div><div class="field"><label id="pawPetSearchLabel"></label><input id="pawPetCustomerSearch" autocomplete="off"></div><div class="field"><label id="pawPetSelectLabel"></label><select id="pawPetCustomerSelect"></select></div><div id="pawPetRegistryList"></div><div id="pawPetEditor" hidden style="margin-top:12px"><h4><!--paw-i18n-->توثيق حيوان جديد</h4><div class="grid2"><div class="field"><label><!--paw-i18n-->رقم هاتف العميل</label><input id="pawPetPhone" readonly inputmode="tel" placeholder="رقم العميل"></div><div class="field"><label><!--paw-i18n-->اسم الحيوان</label><input id="pawPetName" placeholder="اسم الحيوان"></div><div class="field"><label><!--paw-i18n-->نوع الحيوان</label><input id="pawPetType" placeholder="Dog / Cat"></div><div class="field"><label><!--paw-i18n-->السلالة</label><input id="pawPetBreed" placeholder="اختياري"></div></div><button class="btn primary" id="pawPetAdd"><!--paw-i18n-->تسجيل حيوان بهوية مستقلة</button><h4><!--paw-i18n-->ربط حيوان مسجل بعملية قديمة</h4><div class="grid2"><div class="field"><label><!--paw-i18n-->الحيوان</label><select id="pawPetExisting"></select></div><div class="field"><label><!--paw-i18n-->العملية</label><select id="pawPetCaseId"></select></div></div><button class="btn" id="pawPetLink"><!--paw-i18n-->ربط الحيوان بالعملية</button></div>';
  crm.before(panel);
+ const labels=()=>{$('pawPetSearchLabel').textContent=tr('بحث باسم العميل أو رقمه','Search customer name or phone');$('pawPetCustomerSearch').placeholder=tr('مثال: اسم العميل أو رقم الهاتف','Customer name or phone');$('pawPetSelectLabel').textContent=tr('اختيار العميل','Select customer');draw();};
+ $('pawPetCustomerSearch').oninput=draw;
+ $('pawPetCustomerSelect').onchange=()=>{selectedCustomer=$('pawPetCustomerSelect').value;for(const id of ['pawPetName','pawPetType','pawPetBreed','pawPetExisting','pawPetCaseId'])$(id).value='';draw();};
+ document.addEventListener('paw-language-change',labels);
+ window.pawPetRegistryDraw=draw;
+ labels();
  $('pawPetAdd').onclick=async()=>{
   if(!roleOK())return alert('الصلاحية للأدمن والعمليات');
   const phone=digits($('pawPetPhone').value),name=$('pawPetName').value.trim(),type=$('pawPetType').value.trim(),breed=$('pawPetBreed').value.trim();
-  if(phone.length!==8||!name||!type)return alert('أدخلي رقم كويتي صحيح واسم الحيوان ونوعه');
+  if(!/^\d{8,15}$/.test(phone)||phone!==selectedCustomer||!customerOptions(currentCases()).some(x=>x.phone===phone)||!name||!type)return alert(tr('اختاري العميل وأدخلي اسم الحيوان ونوعه','Select a customer and enter pet name and type'));
   if(pets.some(p=>digits(p.customer_phone)===phone&&p.pet_name.trim().toLowerCase()===name.toLowerCase()))return alert('هذا الحيوان مسجل مسبقاً لنفس الرقم، اختاريه من القائمة');
-  const {error}=await client().from('test_pet_registry').insert({customer_phone:phone,pet_name:name,pet_type:type,breed:breed||null});
-  if(error)return alert(error.message);
-  $('pawPetName').value='';await load();
+  const btn=$('pawPetAdd');if(btn.disabled)return;btn.disabled=true;
+  try{
+   const {error}=await client().from('test_pet_registry').insert({customer_phone:phone,pet_name:name,pet_type:type,breed:breed||null,verified:true});
+   if(error)throw error;
+   $('pawPetName').value='';$('pawPetType').value='';$('pawPetBreed').value='';await load();window.renderCRM?.();
+   alert(tr('تم تسجيل الحيوان للعميل المختار. افتحي ملف العميل للتحقق من Pet ID.','Pet registered for selected customer. Open the customer profile to check Pet ID.'));
+  }catch(e){alert(tr('تعذر التسجيل: ','Registration failed: ')+e.message);}finally{btn.disabled=false;}
  };
  $('pawPetLink').onclick=async()=>{
   if(!roleOK())return alert('الصلاحية للأدمن والعمليات');

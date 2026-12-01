@@ -1602,7 +1602,8 @@ try {
   report:month=>{
    const today=localDate();
    if(!srAllowed()||!window.PAWAPP_AUTH?.session||!snapshot||!model||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2000-01'||month>today.slice(0,7))throw Error('Report unavailable');
-   return srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null);
+   const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null);
+   return {...result,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent)};
   }
  });
 }catch(e){console.warn('TEST dashboard assistant unavailable',e);}

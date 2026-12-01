@@ -1322,6 +1322,76 @@ window.sourceLabel = function(src){
         if(sum.unknownCount||sum.issueCount)node('p',t('بنود تحتاج مراجعة: ','Items requiring review: ')+sum.issueCount+' · '+t('نقل غير مؤكد: ','Unconfirmed transport: ')+sum.unknownCount,'hint',fin);
       }catch(e){node('p',t('تعذر احتساب الإجماليات.','Unable to calculate totals.'),'hint');}
       const lower=node('div',undefined,'crm-profile-lower'),main=node('div',undefined,'crm-profile-main',lower),aside=node('div',undefined,'crm-profile-aside',lower);const petBox=node('section',undefined,'crm-section',main);crmIconNode(node('h3',t('الحيوانات الأليفة','Registered pets'),'',petBox),'pets');const petBody=node('div',t('جارٍ تحميل سجل الحيوانات...','Loading pet registry...'),'hint',petBox);
+      // TEST only: PawApp Pet ID is an external read-only source.
+      if(['admin','operations'].includes(window.PAWAPP_AUTH?.access?.role||'')){
+        const external=node('section',undefined,'crm-section',main);
+        crmIconNode(node('h3',t('بطاقات PawApp Pet ID','PawApp Pet ID cards'),'',external),'pets');
+        const content=node('div',undefined,'',external);
+        const statusLabels={verified:['موثقة','Verified'],pending:['قيد المراجعة','Pending'],rejected:['مرفوضة','Rejected'],monthly:['شهري','Monthly'],yearly:['سنوي','Yearly'],one_time:['مرة واحدة','One-time'],none:['بدون','None'],active:['فعال','Active'],expired:['منتهي','Expired'],cancelled:['ملغى','Cancelled'],unpaid:['غير مدفوع','Unpaid'],paid:['مدفوع','Paid'],failed:['فشل الدفع','Failed']};
+        const label=v=>statusLabels[v]?t(...statusLabels[v]):'—';
+        const errors={
+          customer_not_found:['العميل غير مسجل في تطبيق PawApp بهذا الرقم.','No PawApp account found for this phone.'],
+          phone_invalid:['رقم الهاتف غير صالح للبحث.','Invalid phone number.'],
+          test_key_missing_or_invalid:['مفتاح TEST غير مهيأ. راجعي الإدارة.','TEST key is not configured. Contact administration.'],
+          upstream_key_rejected:['تعذر قبول مفتاح الربط من PawApp.','PawApp rejected the connection key.'],
+          rate_limited:['تم بلوغ حد الطلبات؛ حاولي لاحقاً.','Request limit reached; try again later.'],
+          phone_mismatch:['تعذر تأكيد تطابق رقم الهاتف.','Could not verify matching phone number.'],
+          environment_mismatch:['بيئة الربط غير مطابقة لـ TEST.','Connection environment is not TEST.']
+        };
+        const errorText=code=>errors[code]?t(...errors[code]):t('تعذر الاتصال بتطبيق PawApp حالياً.','PawApp connection currently unavailable.');
+        const alive=()=>body.dataset.request===token&&external.isConnected&&bg.classList.contains('show');
+        const dt=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)?x.split('-').reverse().join('/'):'—';
+        let pending=false;
+        async function loadExternal(){
+          if(pending||!alive())return;
+          content.replaceChildren();
+          if(!phone){node('p',t('رقم هاتف صالح مطلوب للبحث.','A valid phone is required.'),'hint',content);return;}
+          pending=true;node('p',t('جارٍ قراءة بطاقات Pet ID...','Loading Pet ID cards...'),'hint',content);
+          try{
+            const c=window.PAWAPP_AUTH?.client;
+            if(!c)throw Error('Unavailable');
+            const {data,error}=await c.functions.invoke('concierge-pet-id-test',{body:{action:'lookup',phone:'+'+phone}});
+            if(!alive())return;
+            content.replaceChildren();
+            if(error||!data?.status){
+              const code=data?.error_code;
+              node('p',errorText(code),'hint',content);
+              if(code!=='customer_not_found')button(t('إعادة المحاولة','Retry'),loadExternal,content);
+              return;
+            }
+            const d=data.data, cards=d?.pet_ids;
+            if(!Array.isArray(cards)||!d.customer)throw Error('Invalid response');
+            node('p',t('العميل مسجل في PawApp','Registered in PawApp')+' · '+cards.length+' '+t('بطاقة','card(s)'),'hint',content);
+            if(d.customer.other_accounts_with_this_number>0)node('p',t('يوجد أكثر من حساب بهذا الرقم؛ البطاقات المعروضة تخص الحساب الذي أعاده التطبيق.','Multiple accounts use this number; cards shown belong to the returned account.'),'hint',content);
+            if(!cards.length)node('p',t('لا توجد بطاقات Pet ID مسجلة.','No Pet ID cards registered.'),'hint',content);
+            for(const p of cards){
+              const card=node('div',undefined,'',content);card.style.cssText='border:1px solid #dce5f2;border-radius:10px;padding:10px;margin:8px 0';
+              node('b',(p.name||t('حيوان بدون اسم','Unnamed pet'))+' · Pet ID '+(p.pet_id_number||'—'),'',card);
+              node('p',t('التوثيق: ','Verification: ')+label(p.verification),'hint',card);
+              const sub=p.subscription||{};
+              node('p',t('الاشتراك: ','Subscription: ')+label(sub.type)+' · '+label(sub.status),'hint',card);
+              node('p',t('الدفع: ','Payment: ')+label(sub.payment_status)+(sub.amount!=null?' · '+sub.amount+' '+t('د.ك','DK'):''),'hint',card);
+              if(sub.plan_ar||sub.plan_en)node('p',t(sub.plan_ar||sub.plan_en,sub.plan_en||sub.plan_ar),'hint',card);
+              if(sub.start_date||sub.end_date)node('p',t('من ','From ')+dt(sub.start_date)+t(' إلى ',' to ')+dt(sub.end_date),'hint',card);
+              if(typeof sub.auto_renew==='boolean')node('p',t('التجديد التلقائي: ','Auto-renew: ')+(sub.auto_renew?t('نعم','Yes'):t('لا','No')),'hint',card);
+            }
+            node('p',t('بيانات مباشرة من تطبيق PawApp للعرض فقط؛ لا تُضاف إلى عدد الحيوانات الداخلي أو حسابات الكونسيرج.','Live lookup from PawApp, read-only; excluded from internal pet counts and Concierge accounts.'),'hint',content);
+            button(t('تحديث البطاقات','Refresh cards'),loadExternal,content);
+          }catch{
+            if(alive()){content.replaceChildren();node('p',errorText('connection_error'),'hint',content);button(t('إعادة المحاولة','Retry'),loadExternal,content);}
+          }finally{pending=false;}
+        }
+        if(window.PAWAPP_AUTH?.access?.role==='admin'){
+          const check=button(t('اختبار الاتصال','Check connection'),async()=>{
+            check.disabled=true;health.textContent=t('جارٍ الاختبار...','Checking...');
+            try{const {data,error}=await window.PAWAPP_AUTH.client.functions.invoke('concierge-pet-id-test',{body:{action:'health'}});if(alive())health.textContent=!error&&data?.status&&data.environment==='test'?t('الاتصال ناجح — TEST','Connection successful — TEST'):errorText(data?.error_code);}
+            catch{if(alive())health.textContent=errorText('connection_error');}finally{check.disabled=false;}
+          },external);
+          const health=node('p',undefined,'hint',external);health.setAttribute('role','status');
+        }
+        // Run only after the existing profile modal is shown.
+        queueMicrotask(()=>{if(alive())loadExternal();});
+      }
       const history=node('section',undefined,'crm-section',main);crmIconNode(node('h3',t('آخر العمليات','Recent bookings'),'',history),'bookings');
       const renderRow=(c,parent)=>{
         const item=node('div',undefined,'crm-history-row',parent),left=node('div',undefined,'',item),right=node('div',undefined,'crm-history-money',item);

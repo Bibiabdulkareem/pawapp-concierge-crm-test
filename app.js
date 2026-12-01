@@ -870,7 +870,7 @@ window.sourceLabel = function(src){
     function ensureAttachmentUI(){
       if(document.getElementById('caseAttachmentsBox')) return;
       const modal=document.querySelector('#completeCaseModal .modal');
-      const saveBtn=modal&&Array.from(modal.querySelectorAll('button')).find(b=>b.textContent.includes('حفظ كل التعديلات'));
+      const saveBtn=modal&&modal.querySelector('button[onclick="saveCaseDetails()"]');
       if(!modal||!saveBtn) return;
       const writable=canEditAttachments();
       const box=document.createElement('div');
@@ -886,7 +886,7 @@ window.sourceLabel = function(src){
               '<option value="vendor_receipt"><!--paw-i18n-->إيصال دفع الشركة / الفريلانسر</option>'+
               '<option value="other"><!--paw-i18n-->مرفق آخر</option>'+
             '</select></div>'+
-            '<div class="field"><label><!--paw-i18n-->اختيار الملف</label><input id="caseAttachmentFile" type="file" accept="image/*,.pdf"></div>'+
+            '<div class="field"><label><!--paw-i18n-->اختيار الملف</label><input id="caseAttachmentFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"></div>'+
           '</div>'+
           '<button class="btn soft" style="width:100%;margin-top:10px" type="button" onclick="uploadCaseAttachment()">+ رفع المرفق</button>':'')+
           '<div id="caseAttachmentList" style="margin-top:10px"></div>'+
@@ -917,7 +917,7 @@ window.sourceLabel = function(src){
             '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">'+
               '<div><b>'+esc(attachmentTypeLabel(x.attachment_type))+'</b><div class="hint">'+esc(x.file_name||'ملف')+'</div></div>'+
               '<div style="display:flex;gap:6px">'+
-                (x.signed_url?'<a class="btn soft" href="'+esc(x.signed_url)+'" target="_blank" rel="noopener">فتح</a>':'')+
+                (x.signed_url?'<a class="btn soft" href="'+esc(x.signed_url)+'" target="_blank" rel="noopener">'+esc(window.PawI18n?.language==='en'?'Open':'فتح')+'</a>':'<span class="hint">'+esc(window.PawI18n?.language==='en'?'File unavailable':'الملف غير متاح')+'</span>')+
                 (canEditAttachments()?'<button class="btn danger" type="button" onclick="deleteCaseAttachment(\''+x.id+'\')"><!--paw-i18n-->حذف</button>':'')+
               '</div>'+
             '</div>'+

@@ -1172,6 +1172,7 @@ window.sourceLabel = function(src){
       const registry=document.getElementById('pawPetRegistryPanel');
       if(registry&&!document.getElementById('crmRegistryDetails')){const details=document.createElement('details');details.id='crmRegistryDetails';details.className='card';const summary=document.createElement('summary');summary.textContent=t('إدارة سجل الحيوانات','Manage pet registry');registry.before(details);details.append(summary,registry);}
       const registrySummary=document.querySelector('#crmRegistryDetails > summary');if(registrySummary)registrySummary.textContent=t('إدارة سجل الحيوانات','Manage pet registry');
+      window.pawPetRegistryDraw?.();
     };
 
     function crmCustomerCases(caseId){

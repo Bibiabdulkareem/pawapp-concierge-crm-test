@@ -91,16 +91,24 @@
       'saveAppointmentReminder','addCaseFollowup','addProviderService','editProviderService','deleteProvider','deleteProviderService',
       'crmEditCustomer','crmSaveCustomer','crmDeleteCustomer','deleteCaseFromOperations',
       'deleteCaseAttachment','uploadCaseAttachment','completeAppointmentFollowup','setFollowupStatus',
-      'openNewCase','openSettlement','openServiceManager'
+      'openNewCase','openSettlement','openServiceManager',
+      'saveCaseCustomerNameOnly','saveMissingTask','openProvider','openStaff','deleteStaff',
+      'openClientPayment','openMissingTask','openAppointmentReminder','pawIntakeSave',
+      'pawSaveSeptemberReview','pawCommitImport','pawOpenImport','pawAdminCreateEmployee'
+    ];
+    const readOnlyFinanceActions = [
+      'pawFinanceOpen','pawFinanceSaveAction','pawAccountantConfirmSettlement',
+      'pawConfirmPeriodSettlement','pawConfirmZeroSettlement','pawAccountantExportExcel'
     ];
 
     document.querySelectorAll('button[onclick]').forEach(btn => {
       const handler = btn.getAttribute('onclick') || '';
-      const blocked = blockedActions.some(name => handler.includes(name + '('));
-      if (noWrite && blocked) {
+      const blocked = (noWrite && blockedActions.some(name => handler.includes(name + '(')))
+        || (readOnly && readOnlyFinanceActions.some(name => handler.includes(name + '(')));
+      if (blocked) {
         btn.style.display = 'none';
         btn.dataset.readOnlyHidden = '1';
-      } else if (!noWrite && btn.dataset.readOnlyHidden === '1') {
+      } else if (btn.dataset.readOnlyHidden === '1') {
         btn.style.display = '';
         delete btn.dataset.readOnlyHidden;
       }

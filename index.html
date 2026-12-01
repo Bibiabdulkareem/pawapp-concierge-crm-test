@@ -366,8 +366,8 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
 <div class="card">
   <div class="section" style="margin-top:0"><h2><!--paw-i18n-->1. العميل والحيوان</h2></div>
   <div class="grid2">
-    <div class="field"><label><!--paw-i18n-->اسم العميل *</label><input id="cClient" placeholder="مثال: نورة أحمد" data-paw-i18n-attrs="placeholder"></div>
-    <div class="field"><label><!--paw-i18n-->رقم العميل</label><input id="cPhone" inputmode="tel" placeholder="5xxxxxxx"></div>
+    <div class="field"><label id="pawBookingNameLabel"><!--paw-i18n-->اسم العميل (اختياري)</label><input id="cClient" placeholder="مثال: نورة أحمد" data-paw-i18n-attrs="placeholder"></div>
+    <div class="field"><label id="pawBookingPhoneLabel"><!--paw-i18n-->رقم العميل *</label><input id="cPhone" inputmode="tel" placeholder="5xxxxxxx"></div>
 <div id="smartExistingCustomerHint" class="field full" style="display:none" aria-live="polite"></div>
     <div class="field"><label><!--paw-i18n-->المنطقة / الموقع</label><input id="cLocation" placeholder="مثال: حولي" data-paw-i18n-attrs="placeholder"></div>
     <div class="field"><label><!--paw-i18n-->نوع الحيوان *</label><select id="cPetType"><option value=""><!--paw-i18n-->اختاري</option><option value="كلب"><!--paw-i18n-->كلب</option><option value="قط"><!--paw-i18n-->قط</option><option value="طائر"><!--paw-i18n-->طائر</option><option value="أرنب"><!--paw-i18n-->أرنب</option><option value="أخرى"><!--paw-i18n-->أخرى</option></select></div>
@@ -1126,14 +1126,37 @@ body .fab{bottom:calc(var(--paw-nav-height) + 12px)!important}
 body #pawAssistantLaunch{bottom:calc(var(--paw-nav-height) + 12px)!important}
 @media(min-width:900px){body .main{padding-top:18px!important}body>.bottom .nav{flex-direction:row;font-size:11px}}
 @media(max-width:899px){body>.bottom{padding-inline:5px!important;gap:1px!important}body>.bottom .nav{flex:0 0 calc((100% - 4px)/5)!important;max-width:none;min-height:42px;flex-direction:column;gap:2px;font-size:9px;padding:3px 1px}body>.bottom .nav[data-p="newcase"]{display:none}body>.bottom .nav b{font-size:16px}body .main{padding-bottom:calc(var(--paw-nav-height) + 30px)!important}}
+
+/* Keep the two mobile rows stable and compensate only for a clipped visual viewport. */
+@media(max-width:899px){
+ body>.bottom{flex-wrap:wrap!important;align-content:center!important;align-items:stretch!important;justify-content:center!important;touch-action:none;transform:translate3d(0,var(--paw-nav-shift,0px),0);transition:none!important;overflow:hidden!important}
+ body>.bottom .nav{box-sizing:border-box!important;flex:0 0 calc((100% - 4px)/5)!important;min-height:44px!important;max-width:none!important}
+ body .fab,body #pawAssistantLaunch{margin-bottom:calc(0px - var(--paw-nav-shift,0px))!important}
+ #newcase .field input,#newcase .field select,#newcase .field textarea{font-size:max(16px,1em)}
+}
 </style>
 <script>
 (function(){
  const nav=document.querySelector('nav.bottom');if(!nav)return;
  if(nav.parentElement!==document.body)document.body.appendChild(nav);
- const sync=()=>document.body.style.setProperty('--paw-nav-height',Math.ceil(nav.getBoundingClientRect().height)+'px');
- if(typeof ResizeObserver==='function')new ResizeObserver(sync).observe(nav);
- window.addEventListener('resize',sync,{passive:true});document.addEventListener('paw-language-change',sync);sync();
+ let frame=0,shift=0;
+ const viewport=window.visualViewport,mobile=window.matchMedia('(max-width:899px)');
+ function correction(bottom,current,visibleBottom){return Math.min(0,Math.round(visibleBottom-(bottom-current)));}
+ const sync=()=>{
+  frame=0;
+  const rect=nav.getBoundingClientRect();
+  document.body.style.setProperty('--paw-nav-height',Math.ceil(rect.height)+'px');
+  let next=0;
+  if(mobile.matches&&viewport&&Math.abs(viewport.scale-1)<0.02&&rect.height>0)next=correction(rect.bottom,shift,viewport.offsetTop+viewport.height);
+  if(next!==shift){shift=next;document.body.style.setProperty('--paw-nav-shift',shift+'px');}
+  const en=document.documentElement.lang==='en';
+  const name=document.getElementById('pawBookingNameLabel'),phone=document.getElementById('pawBookingPhoneLabel');
+  if(name)name.textContent=en?'Customer name (optional)':'اسم العميل (اختياري)';
+  if(phone)phone.textContent=en?'Customer phone *':'رقم العميل *';
+ };
+ const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
+ if(typeof ResizeObserver==='function')new ResizeObserver(schedule).observe(nav);
+ window.addEventListener('resize',schedule,{passive:true});viewport?.addEventListener('resize',schedule,{passive:true});viewport?.addEventListener('scroll',schedule,{passive:true});document.addEventListener('paw-language-change',schedule);schedule();
 })();
 </script>
 </body>

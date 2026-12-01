@@ -206,6 +206,19 @@
     const note=add('p',mfaText('إذا فقدتي جهاز المصادقة، تواصلي مع الإدارة لاستعادة الدخول بعد التحقق من هويتج.','If you lose your authenticator, contact the administrator for identity-verified recovery.'));note.style.marginTop='12px';
     const exit=add('button',mfaText('خروج','Sign out'));exit.className='btn soft';exit.type='button';exit.onclick=async()=>{exit.disabled=true;await sb.auth.signOut({scope:'local'});location.reload();};
   }
+  async function showStaffEmailVerification(session){
+    if(!window.PawStaffEmailVerification)throw new Error('Verification module not loaded. Refresh the page.');
+    mfaPending=true;
+    const gate=el('authGate'),card=gate.querySelector('.authCard');
+    gate.classList.remove('hidden');
+    gate.style.overflowY='auto';gate.style.alignItems='safe center';
+    card.style.maxHeight='100%';card.style.overflowY='auto';
+    for(const child of card.children)if(child.id!=='pawMfaPanel'){child.hidden=true;child.style.setProperty('display','none','important');}
+    for(const field of card.querySelectorAll('input[type="password"],input[autocomplete="current-password"]')){field.value='';field.disabled=true;}
+    let panel=el('pawMfaPanel');if(!panel){panel=document.createElement('section');panel.id='pawMfaPanel';card.append(panel);}
+    const proof=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'paw-test-email-verification'}});
+    await window.PawStaffEmailVerification.mount({panel,primary:sb,proof,email:session.user.email,userId:session.user.id,language:document.documentElement.lang,onVerified:()=>location.reload(),onExit:async()=>{await sb.auth.signOut({scope:'local'});location.reload();}});
+  }
   function enterApp(session){
     if(appLoaded||mfaPending)return Promise.resolve();
     if(entering)return entering;
@@ -219,12 +232,22 @@
       throw new Error('هذا الإيميل ما عنده Access للنظام.');
     }
 
-    const assurance=await checked(sb.auth.mfa.getAuthenticatorAssuranceLevel());
-    if(assurance.currentLevel!=='aal2'||assurance.nextLevel!=='aal2'){
-      const factors=await checked(sb.auth.mfa.listFactors());
-      if(el('authPassword'))el('authPassword').value='';
-      showMfa(factors.totp?.find(f=>f.status==='verified')||null);
-      return;
+    if(access.role==='admin'){
+      const assurance=await checked(sb.auth.mfa.getAuthenticatorAssuranceLevel());
+      if(assurance.currentLevel!=='aal2'||assurance.nextLevel!=='aal2'){
+        const factors=await checked(sb.auth.mfa.listFactors());
+        if(el('authPassword'))el('authPassword').value='';
+        showMfa(factors.totp?.find(f=>f.status==='verified')||null);
+        return;
+      }
+      if(await checked(sb.rpc('is_test_admin'))!==true)throw new Error('Administrator verification required. Please sign out and sign in again.');
+    }else if(['operations','accountant','read_only'].includes(access.role)){
+      if(await checked(sb.rpc('paw_test_email_stepup_status'))!==true){
+        await showStaffEmailVerification(session);
+        return;
+      }
+    }else{
+      throw new Error('Account is not authorized.');
     }
     window.PAWAPP_AUTH = {
       client: sb,

@@ -157,7 +157,8 @@
     gate.classList.remove('hidden');
     gate.style.overflowY='auto';gate.style.alignItems='safe center';
     card.style.maxHeight='100%';card.style.overflowY='auto';
-    for(const child of card.children)if(child.id!=='pawMfaPanel')child.hidden=true;
+    for(const child of card.children)if(child.id!=='pawMfaPanel'){child.hidden=true;child.style.setProperty('display','none','important');}
+    for(const field of card.querySelectorAll('input[type="password"],input[autocomplete="current-password"]')){field.value='';field.disabled=true;}
     let panel=el('pawMfaPanel');if(!panel){panel=document.createElement('section');panel.id='pawMfaPanel';card.append(panel);}
     panel.replaceChildren();
     const add=(tag,txt,parent=panel)=>{const n=document.createElement(tag);n.textContent=txt;parent.append(n);return n;};
@@ -188,9 +189,16 @@
           for(const f of list.all||[])if(f.factor_type==='totp'&&f.status==='unverified')await checked(sb.auth.mfa.unenroll({factorId:f.id}));
           const data=await checked(sb.auth.mfa.enroll({factorType:'totp',friendlyName:'PawApp Concierge TEST'}));current={id:data.id};
           const setupBox=document.createElement('div');panel.insertBefore(setupBox,form);
-          add('p',mfaText('امسحي QR بتطبيق المصادقة، أو انسخي مفتاح الإعداد يدوياً إذا تستخدمين نفس الهاتف.','Scan the QR code or manually enter the setup key if using the same phone.'),setupBox);
-          const qr=String(data.totp?.qr_code||'');if(qr.startsWith('data:image/svg+xml')){const img=document.createElement('img');img.src=qr;img.alt='Authenticator QR';img.style.cssText='display:block;width:180px;max-width:100%;margin:0 auto 12px';setupBox.append(img);}
-          const key=add('code',data.totp.secret,setupBox);key.dir='ltr';key.style.cssText='display:block;overflow-wrap:anywhere;user-select:all;padding:10px;background:#eef4ff;margin-bottom:10px';
+          add('p',mfaText('اختاري طريقة الإعداد المناسبة لج. الطريقتان تستخدمان نفس الحماية.','Choose either setup method. Both use the same verification.'),setupBox);
+          const manual=add('details','',setupBox);manual.open=true;manual.style.cssText='border:1px solid #dbe4f0;border-radius:12px;padding:12px;margin:10px 0';
+          add('summary',mfaText('إعداد من نفس التلفون (بدون QR)','Set up on this phone (without QR)'),manual).style.cssText='font-weight:700;color:#193b70;cursor:pointer';
+          add('p',mfaText('انسخي مفتاح الإعداد. بالآيفون افتحي تطبيق كلمات السر (Passwords)، اختاري حساب الكونسيرج، ثم تعديل ← إعداد رمز تحقق ← إدخال مفتاح الإعداد. أو استخدمي تطبيق Authenticator واختاري إدخال مفتاح يدوياً (Time-based).','Copy the setup key. On iPhone, open Passwords, select the Concierge account, then Edit, Set Up Code, and Enter Setup Key. Or use an authenticator app and choose manual time-based key entry.'),manual);
+          const key=add('input','',manual);key.type='text';key.readOnly=true;key.value=String(data.totp.secret||'');key.dir='ltr';key.autocomplete='off';key.spellcheck=false;key.setAttribute('aria-label',mfaText('مفتاح الإعداد السري','Secret setup key'));key.style.cssText='width:100%;box-sizing:border-box;font-family:monospace;padding:10px;background:#eef4ff;margin-bottom:10px';
+          const copy=add('button',mfaText('نسخ مفتاح الإعداد','Copy setup key'),manual);copy.type='button';copy.className='btn soft';copy.style.width='100%';
+          const copied=add('p','',manual);copied.setAttribute('role','status');
+          copy.onclick=async()=>{try{await navigator.clipboard.writeText(key.value);copied.textContent=mfaText('تم النسخ. الصقيه في تطبيق المصادقة فقط.','Copied. Paste it only into your authenticator.');}catch(e){key.focus();key.select();key.setSelectionRange(0,key.value.length);copied.textContent=mfaText('حددي المفتاح واضغطي نسخ من قائمة الهاتف.','Select the key and choose Copy from your device menu.');}};
+          add('p',mfaText('لا تشاركين المفتاح أو تصورينه. لا تحدثين الصفحة قبل إكمال الإعداد.','Never share or screenshot the key. Do not refresh until setup is complete.'),manual);
+          const qr=String(data.totp?.qr_code||'');if(qr.startsWith('data:image/svg+xml')){const scan=add('details','',setupBox);scan.style.cssText='border:1px solid #dbe4f0;border-radius:12px;padding:12px;margin:10px 0';add('summary',mfaText('مسح QR من جهاز آخر','Scan QR from another device'),scan).style.cssText='font-weight:700;color:#193b70;cursor:pointer';const img=document.createElement('img');img.src=qr;img.alt='Authenticator QR';img.style.cssText='display:block;width:180px;max-width:100%;margin:12px auto';scan.append(img);manual.ontoggle=()=>{if(manual.open)scan.open=false;};scan.ontoggle=()=>{if(scan.open)manual.open=false;};}
           setup.remove();form.hidden=false;help.textContent=mfaText('بعد إضافة الحساب، اكتبي الرمز من تطبيق المصادقة.','After adding the account, enter the code from your authenticator.');
         }catch(e){error.textContent=mfaText('تعذر إعداد المصادقة. تأكدي من تفعيل TOTP في إعدادات TEST أو تواصلي مع الإدارة.','Could not set up MFA. Check TOTP settings or contact the administrator.');setup.disabled=false;}
       };

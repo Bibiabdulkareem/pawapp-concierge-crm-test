@@ -1404,6 +1404,37 @@ window.sourceLabel = function(src){
               statusRow(t('الاشتراك','Subscription'),[...(sub.type&&sub.type!=='none'?[[sub.type,'type']]:[]),[sub.status,'subscription']]);
               const payment=statusRow(t('الدفع','Payment'),[[sub.payment_status,'payment']]);
               if(sub.amount!=null){const amount=node('b',sub.amount+' '+t('د.ك','DK'),'',payment);amount.style.fontSize='12px';}
+              const linkRow=node('div',undefined,'',card);linkRow.style.cssText='border-top:1px solid #edf1f5;margin-top:10px;padding-top:8px';
+              if(p.linked_pet_id){
+                const linked=node('p',t('مرتبط بالحيوان: ','Linked to pet: ')+(p.linked_pet_name||'—'),'hint',linkRow);linked.style.cssText='color:#17643b;font-weight:700;margin:0';
+              }else if(window.PAWAPP_AUTH?.access?.role==='admin'&&p.pet_id_number){
+                const local=window.pawPetProfileData?.(phone,rows.map(c=>c.id));
+                const used=new Set(cards.map(x=>x.linked_pet_id).filter(Boolean));
+                const available=(local?.pets||[]).filter(x=>!used.has(x.id));
+                if(available.length){
+                  const detail=node('details',undefined,'',linkRow);
+                  node('summary',t('ربط بحيوان الكونسيرج','Link to Concierge pet'),'',detail);
+                  const sel=node('select',undefined,'',detail);sel.style.cssText='width:100%;margin:8px 0;padding:8px;border:1px solid #dce5f2;border-radius:8px';
+                  sel.setAttribute('aria-label',t('اختيار الحيوان المطابق','Select matching pet'));
+                  const empty=node('option',t('اختاري الحيوان المطابق','Choose matching pet'),'',sel);empty.value='';
+                  for(const x of available){const op=node('option',[x.pet_name,x.pet_type,x.breed].filter(Boolean).join(' — '),'',sel);op.value=x.id;}
+                  const msg=node('p',t('الربط لا يغير اسم الحيوان أو اشتراكه أو حساباته. تأكدي من الحيوان الصحيح.','Linking does not change names, subscriptions or accounts. Confirm the correct pet.'),'hint',detail);
+                  const save=button(t('تأكيد الربط','Confirm link'),async()=>{
+                    const chosen=available.find(x=>x.id===sel.value);
+                    if(!chosen)return;
+                    if(!confirm(t('تأكيد ربط البطاقة ','Confirm linking card ')+p.pet_id_number+' — '+(p.name||'')+' ↔ '+chosen.pet_name))return;
+                    save.disabled=true;
+                    try{
+                      const {data,error}=await window.PAWAPP_AUTH.client.functions.invoke('concierge-pet-id-test',{body:{action:'link',phone:'+'+phone,pet_id:chosen.id,external_pet_id:p.pet_id_number}});
+                      if(!alive())return;
+                      if(error||!data?.status){msg.textContent=data?.error_code==='link_conflict'?t('الحيوان أو البطاقة مرتبط مسبقاً. حدثي القائمة.','Pet or card already linked. Refresh the list.'):t('تعذر حفظ الربط. تأكدي من تطابق العميل والحيوان.','Link could not be saved. Check the customer and pet.');return;}
+                      await loadExternal();
+                    }catch{if(alive())msg.textContent=t('تعذر حفظ الربط.','Link could not be saved.');}
+                    finally{save.disabled=false;}
+                  },detail);
+                  save.disabled=true;sel.onchange=()=>{save.disabled=!sel.value;};
+                }else node('p',t('لا يوجد حيوان داخلي متاح للربط.','No unlinked internal pet available.'),'hint',linkRow);
+              }else node('p',t('غير مرتبطة بحيوان داخلي','Not linked to an internal pet'),'hint',linkRow);
               const more=node('details',undefined,'',card);more.style.cssText='border-top:1px solid #edf1f5;padding-top:8px;margin-top:10px';
               const summary=node('summary',t('تفاصيل الاشتراك','Subscription details'),'',more);summary.style.cssText='font-size:12px;font-weight:700;color:#24477e;cursor:pointer';
               if(sub.plan_ar||sub.plan_en)node('p',t(sub.plan_ar||sub.plan_en,sub.plan_en||sub.plan_ar),'hint',more);

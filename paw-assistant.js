@@ -9,7 +9,7 @@ const questions=[
  ['summary','ملخص أداء الشركة هذا الشهر','Company performance summary'],['earned','كم حصة PawApp؟','Earned PawApp share'],
  ['collected','كم تم تحصيله؟','Collected share'],['target','كم تبقى على الهدف الشهري؟','How far from the monthly target?'],
  ['provider','أكثر شركة تحقق لنا إيرادات','Top provider by earned share'],['services','أكثر خدمة عليها طلب','Most requested service'],['staff','أداء الموظفات','Employee performance'],
- ['customers','العملاء الجدد والمتكررون','New and returning customers'],['review','شنو يحتاج متابعة؟','What needs review?']
+ ['customers','العملاء الجدد والمتكررون','New and returning customers'],['bookings','كم حجز نحتاج لتحقيق الهدف؟','Bookings needed to reach target'],['followup','شنو يحتاج متابعة الحين؟','What needs attention now?'],['review','شنو يحتاج مراجعة مالية؟','What needs financial review?']
 ];
 
 const css=make('style');
@@ -88,25 +88,35 @@ function response(key,r){
  case 'services':{const svc=r.services?.[0];lines=svc&&svc.cases.size?[svc.name||t('غير محددة','Unspecified'),t('عدد الطلبات غير الملغاة: ','Non-cancelled requests: ')+svc.cases.size,t('المكتملة: ','Completed: ')+svc.completed]:[none];break;}
  case 'staff':lines=r.staff.length?r.staff.map(g=>(g.name||t('غير معيّن','Unassigned'))+' · '+g.completed+' '+t('مكتملة','completed')+' · '+money(g.fee)+' · '+g.followOverdue+' '+t('متابعة متأخرة','overdue')+(r.employeeGoalsAvailable&&g.goal>0n?' · '+api.goalPercent(g.fee,g.goal).toFixed(1)+'% '+t('من الهدف','of target'):'')):[none];break;
  case 'customers':lines=[t('عملاء جدد حسب أول خدمة مسجلة: ','New recorded customers: ')+r.stats.fresh.size,t('عملاء متكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات دون رقم صالح: ','Cases without valid phone: ')+r.stats.unknownPhone];break;
+ case 'bookings':{const x=r.bookingEstimate;lines=x?[t('متوسط الحصة الفعلية: ','Actual average share: ')+(x.avg===null?'—':money(x.avg)),t('الحجوزات الإضافية المطلوبة: ','Additional bookings needed: ')+(x.needed===null?'—':String(x.needed)),t('المطلوب يومياً: ','Needed per day: ')+(x.daily===null?'—':String(x.daily)),r.target.days===0?t('انتهت الفترة؛ لا توجد أيام متبقية.','Period ended; no days remaining.'):x.needed===null?t('لا يوجد متوسط صالح؛ استخدمي حاسبة الهدف لإدخال متوسط افتراضي.','No valid average; use the target calculator to enter an assumption.'):t('تقدير وفق متوسط الحصة الفعلية، وليس سعر العميل.','Estimate based on actual average share, not customer price.')]:[t('بيانات الهدف غير متاحة.','Target unavailable.')];break;}
+ case 'followup':{const x=r.followupNow||{},n=v=>v==null?'—':String(v);return [t('المتابعات الحالية — ','Current follow-ups — ')+date(api.today()),t('العمليات التي تحتاج متابعة: ','Distinct cases needing follow-up: ')+n(x.urgent),t('الإجراءات المالية: ','Financial actions: ')+n(x.finance),t('المواعيد: ','Appointments: ')+n(x.appointments),t('البيانات الناقصة: ','Missing information: ')+n(x.missing),t('قد تظهر العملية في أكثر من فئة. قائمة استكمال بيانات الحيوانات منفصلة.','Cases may appear in multiple categories. The pet information queue is separate.')].join('\n');}
  case 'review':lines=[t('عمليات تحتاج مراجعة مالية: ','Cases requiring finance review: ')+r.issues,t('عمليات غير مؤرخة (كل النظام): ','Undated cases (all data): ')+r.undated,t('حصة غير محصلة: ','Uncollected share: ')+money(r.remaining)];break;
  default:return t('اختاري أحد الأسئلة المتاحة.','Choose one of the available questions.');
  }
  return [period,...(empty?[empty]:[]),...lines].join('\n');
 }
+function questionKey(q){
+ return String(q??'').normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[؟?!.،,]/g,' ').replace(/\s+/g,' ').trim();
+}
 function classify(q){
- q=q.trim().toLowerCase().replace(/[\u064b-\u065f]/g,'').replace(/[أإآ]/g,'ا');
- // Do not answer a different period or a named-person lookup with generic totals.
- if(/last month|previous month|yesterday|today|الشهر الماضي|الشهر اللي طاف|امس|اليوم|الاسبوع|week|\b20\d{2}\b/.test(q))return '';
- if(/net profit|صافي الربح|صافي ربح/.test(q))return '';
- if(/target|goal|هدف|تارغت|تارقت/.test(q))return 'target';
- if(/summary|overview|ملخص/.test(q))return 'summary';
- if(/employee|staff|موظف/.test(q))return 'staff';
- if(/most requested|popular service|top service|اكثر خدمة|اكثر الخدمات|خدمة عليها طلب/.test(q))return 'services';
- if(/top provider|provider|clinic|عياد|شرك|مقدم خدمة/.test(q))return 'provider';
- if(/customer|client|عميل|عملاء|زبون/.test(q))return 'customers';
- if(/review|follow.up|overdue|متابع|مراجعة/.test(q))return 'review';
- if(/collect|تحصيل|محصل|استلم|تم دفعه|تم تحصيله/.test(q))return 'collected';
- if(/earn|share|حصة|حصه|عمول|ربح/.test(q))return 'earned';
+ const v=questionKey(q);
+ if(!v)return '';
+ // Only answer supported aggregate questions, not named customers/providers or unsupported periods.
+ const aliases={
+ summary:['ملخص','ملخص الشركة','ملخص اداء الشركة','ملخص الشهر','company summary','summary','overview'],
+ earned:['كم حصتنا','كم عمولة pawapp','كم حصة باو اب','حصة pawapp','earned share','pawapp share','كم الحصة المكتسبة'],
+ collected:['كم حصلنا','كم محصل','كم تم التحصيل','التحصيل','collected','collected share'],
+ target:['كم باقي على الهدف','كم باقي على التارغت','الهدف الشهري','كم تبقى للهدف','monthly target','target'],
+ provider:['اكثر شركة تحقق ايرادات','افضل شركة','افضل عيادة','اعلى مقدم خدمة','top provider','top clinic'],
+ services:['اكثر خدمة','اكثر خدمة طلبا','اكثر الخدمات طلبا','top service','most requested service'],
+ staff:['اداء الموظفين','اداء الموظفات','employee performance','staff performance'],
+ customers:['كم عميل جديد','كم عميل متكرر','العملاء الجدد والمتكررين','new and returning customers'],
+ bookings:['كم حجز نحتاج','كم حجز نحتاج للهدف','عدد الحجوزات المطلوبة','كم حجز لتحقيق الهدف','bookings needed','bookings needed to reach target'],
+ followup:['شنو يحتاج متابعة','شنو عندنا متابعات','شنو يحتاج متابعة اليوم','المتابعات الحالية','what needs attention now','current follow ups','current follow-ups'],
+ review:['مراجعة مالية','شنو يحتاج مراجعة','financial review','what needs review']
+ };
+ for(const [key,ar,en] of questions)if(v===questionKey(ar)||v===questionKey(en))return key;
+ for(const [key,words] of Object.entries(aliases))if(words.some(w=>questionKey(w)===v))return key;
  return '';
 }
 function mark(){dlg.querySelectorAll('[data-pa-key]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.paKey===selected)));}
@@ -128,6 +138,8 @@ const paIcons={
  collected:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m8 12 3 3 5-6"/>',
  staff:'<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 3 5"/>',
  customers:'<circle cx="10" cy="8" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2m3-11v6m-3-3h6"/>',
+ bookings:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-11 5h6m-3-3v6"/>',
+ followup:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  review:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/>',
  sparkle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z"/>',
  send:'<path d="m3 11 18-8-8 18-2-8-8-2zM11 13 21 3"/>'
@@ -160,7 +172,7 @@ function draw(){
  body.append(greeting,label,section,result);
  const footer=make('footer','pa-footer'),form=make('form'),wrap=make('div','pa-input-wrap'),input=make('input');input.type='text';input.maxLength=160;input.placeholder=t('اكتبي سؤالك هنا…','Type your question here…');input.setAttribute('aria-label',input.placeholder);wrap.append(input,paSvg('sparkle'));
  const send=make('button','pa-send');send.type='submit';send.setAttribute('aria-label',t('إرسال السؤال','Send question'));send.append(paSvg('send'));form.append(wrap,send);
- form.onsubmit=event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const key=classify(query);input.value='';if(key){ask(key);}else{serial++;selected='';mark();answer=t('حالياً أجاوب عن المؤشرات الموجودة في القائمة للشهر المختار فقط. غيّري الشهر من الأعلى إذا لزم.','Currently I answer the listed metrics for the selected month only. Change the month above if needed.');showResult(answer);}};
+ form.onsubmit=event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const key=classify(query);input.value='';if(key){ask(key);}else{serial++;selected='';mark();answer=t('حالياً أجاوب عن الأسئلة العامة الموجودة في القائمة للشهر المختار، والمتابعات الحالية. ما أقدر أجيب عن عميل أو شركة معينة أو فترة مختلفة. اختاري سؤالاً من القائمة.','I currently answer listed aggregate metrics for the selected month and current follow-ups. Individual customer/provider and other-period questions are not supported. Choose a listed question.');showResult(answer);}};
  const note=make('p','pa-note',t('TEST · للقراءة فقط. الأرقام حسب تاريخ الخدمة، وليست صافي ربح أو إثباتاً بنكياً.','TEST · Read-only. Figures use service date, not net profit or bank evidence.'));
  footer.append(form,note);dlg.replaceChildren(header,body,footer);mark();
 }

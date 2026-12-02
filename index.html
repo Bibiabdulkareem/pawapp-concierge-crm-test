@@ -557,7 +557,15 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
     <div class="field full"><label><!--paw-i18n-->اختاري الموظف المسجّل</label><select id="adminEmployeeSelect" onchange="pawAdminSelectEmployee(this.value)"><option value=""><!--paw-i18n-->اختاري الموظف</option></select><div class="hint"><!--paw-i18n-->اختاري الموظف من القائمة أو اضغطي تفعيل / إعادة المحاولة بجانب اسمه.</div></div>
     <div class="field"><label><!--paw-i18n-->اسم الموظف</label><input id="adminEmployeeName" placeholder="اختاري الموظف أعلاه" readonly data-paw-i18n-attrs="placeholder"></div>
     <div class="field"><label><!--paw-i18n-->الإيميل</label><input id="adminEmployeeEmail" type="email" placeholder="name@pawapp.net"></div>
-    <div class="field"><label><!--paw-i18n-->الباسورد المؤقت</label><input id="adminEmployeePassword" type="password" minlength="12" autocomplete="new-password" placeholder="12 خانة على الأقل" data-paw-i18n-attrs="placeholder"></div>
+    <div class="field"><label for="adminEmployeePassword"><!--paw-i18n-->الباسورد المؤقت</label>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input id="adminEmployeePassword" type="password" minlength="12" autocomplete="new-password" placeholder="12 خانة على الأقل" data-paw-i18n-attrs="placeholder" oninput="pawStaffPasswordChanged()" style="flex:1;min-width:140px">
+        <button id="adminEmployeePasswordToggle" type="button" class="btn soft" onclick="pawToggleStaffPassword()" aria-pressed="false" aria-label="إظهار الباسورد" disabled style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="adminEmployeePasswordEyeSlash" d="M3 3l18 18" style="display:none"/></svg><span id="adminEmployeePasswordToggleLabel"><!--paw-i18n-->إظهار</span></button>
+        <button id="adminEmployeePasswordCopy" type="button" class="btn soft" onclick="pawCopyStaffPassword()" disabled style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span><!--paw-i18n-->نسخ</span></button>
+      </div>
+      <div class="hint" id="adminEmployeePasswordStatus" role="status" aria-live="polite"></div>
+      <div class="hint"><!--paw-i18n-->انسخي الباسورد قبل التفعيل؛ لن يظهر مرة أخرى بعد حفظ الحساب.</div>
+    </div>
     <div class="field"><label><!--paw-i18n-->الصلاحية</label><select id="adminEmployeeRole"><option value="operations">Operations</option><option value="accountant"><!--paw-i18n-->Accountant - محاسب</option><option value="read_only">Read only</option><option value="admin">Admin</option></select></div>
     <div class="field full"><button class="btn primary" id="adminCreateUserButton" type="button" onclick="pawAdminCreateEmployee()"><!--paw-i18n-->حفظ الصلاحية وإنشاء حساب الدخول</button><div class="hint" style="margin-top:6px"><!--paw-i18n-->الباسورد مؤقت: 12 خانة على الأقل، حرف كبير وصغير، رقم ورمز. أعطيه للموظفة بطريقة آمنة. كود التحقق يصل إلى إيميلها عند تسجيل الدخول.</div></div>
     <div id="adminCreateUserMessage" class="hint field full"></div>
@@ -850,7 +858,7 @@ window.PawProviderAffiliations=(function(){
 <script src="i18n-dictionary.js?v=3"></script>
 <script src="i18n.js?v=3"></script>
 <script src="staff-email-verification.js?v=20261201-1"></script>
-<script src="auth.js?v=20261202-staff-retry3"></script>
+<script src="auth.js?v=20261202-password-tools4"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="bulk-import.js?v=20261021-diagnostic7"></script>
 <script>

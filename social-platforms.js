@@ -6,10 +6,10 @@
     ['facebook', 'فيسبوك', 'Facebook', '#3478d4'],
     ['metaAds', 'إعلانات Meta', 'Meta Ads', '#2465ae'],
     ['whatsapp', 'واتساب', 'WhatsApp', '#249366'],
-    ['snapchat', 'سناب شات', 'Snapchat', '#d3a211', 'التطبيق جاهز', 'App registered', 'باقي تأكيد تبديل المفتاح ومعرّفي الشركة وحساب الإعلانات.', 'Confirm the replacement secret, Organization ID and Ad Account ID.'],
+    ['snapchat', 'سناب شات', 'Snapchat', '#d3a211', 'بانتظار التفويض', 'Authorization pending', 'بيانات حساب الإعلانات وصلت. باقي تفويض سناب على TEST.', 'Ad account details received. Snapchat authorization is pending on TEST.'],
     ['tiktok', 'تيك توك', 'TikTok', '#5e5579', 'قيد المراجعة', 'In review', 'ناطرين رد تيك توك على طلب التطبيق.', 'Waiting for TikTok to review the application.'],
-    ['youtube', 'يوتيوب', 'YouTube', '#ca5656', 'بانتظار بيانات الحساب', 'Account details needed', 'نحتاج رابط القناة أو Channel ID.', 'Provide the channel link or Channel ID.'],
-    ['googleAds', 'إعلانات Google', 'Google Ads', '#4b8b79', 'بانتظار بيانات الحساب', 'Account details needed', 'نحتاج Google Ads Customer ID.', 'Provide the Google Ads Customer ID.'],
+    ['youtube', 'يوتيوب', 'YouTube', '#ca5656', 'بانتظار التفويض', 'Authorization pending', 'بيانات القناة وصلت. باقي تفويض قراءة إحصائيات يوتيوب على TEST.', 'Channel details received. YouTube Analytics authorization is pending on TEST.'],
+    ['googleAds', 'إعلانات Google', 'Google Ads', '#4b8b79', 'بانتظار إعداد الربط', 'Setup pending', 'رقم حساب الإعلانات وصل. باقي إعداد تفويض Google Ads وواجهة API على TEST.', 'Customer ID received. Google Ads API access and authorization setup are pending on TEST.'],
   ];
 
   let results;

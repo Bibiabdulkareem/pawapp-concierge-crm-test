@@ -25,6 +25,15 @@
     return element;
   }
 
+  function efficiency(spend, impressions, interactions) {
+    const valid = n => Number.isFinite(n) && n >= 0;
+    return {
+      cpm: valid(spend) && valid(impressions) && impressions > 0 ? spend * 1000 / impressions : null,
+      cpc: valid(spend) && valid(interactions) && interactions > 0 ? spend / interactions : null,
+      rate: valid(interactions) && valid(impressions) && impressions > 0 ? interactions * 100 / impressions : null,
+    };
+  }
+
   function render(root) {
     const english = window.PawI18n?.language === 'en';
     const t = (ar, en) => english ? en : ar;
@@ -44,6 +53,71 @@
     if (failed) {
       const error = add(root, 'p', t('تعذر تحميل نتائج المنصات. جربي تحديث الإحصائيات مرة ثانية.', 'Platform results could not be loaded. Try refreshing insights again.'), 'hint');
       error.setAttribute('role', 'status');
+    }
+
+    const paid = add(root, 'section', '', 'pm-card');
+    add(paid, 'h3', t('لوحة قرار الحملات الإعلانية', 'Advertising decision dashboard'));
+    const filters = add(paid, 'div', '', 'pm-filters');
+    const label = add(filters, 'label', t('فترة الإعلانات — ميتا وسناب', 'Ad reporting period — Meta and Snapchat'));
+    const select = add(label, 'select');
+    for (const [value, name] of [
+      ['maximum', t('السجل المتاح', 'Available history')],
+      ['last_30d', t('آخر ٣٠ يوم', 'Last 30 days')],
+      ['last_90d', t('آخر ٩٠ يوم', 'Last 90 days')],
+    ]) add(select, 'option', name).value = value;
+    select.value = adPeriod;
+    select.disabled = fetching;
+    select.addEventListener('change', () => { adPeriod = select.value; void refreshMetrics(); });
+    const currencyFormat = new Intl.NumberFormat(locale, {minimumFractionDigits: 2, maximumFractionDigits: 3});
+    const pct = new Intl.NumberFormat(locale, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const number = n => Number.isFinite(n) ? formatNumber.format(n) : '—';
+    const cash = (n,c) => Number.isFinite(n) && typeof c === 'string' && c ? currencyFormat.format(n) + ' ' + c : '—';
+    const percent = n => Number.isFinite(n) ? pct.format(n) + '%' : '—';
+    const comparison = add(paid, 'div', '', 'pm-platforms');
+    const metricRows = [
+      ['metaAds', 'Meta Ads', '#2465ae'],
+      ['snapchat', 'Snapchat Ads', '#d3a211'],
+    ];
+    for (const [key, title, color] of metricRows) {
+      const tile = add(comparison, 'article', '', 'pm-platform');
+      tile.style.setProperty('--pm-color', color);
+      add(tile, 'b', title);
+      const platform = results?.[key];
+      const live = !fetching && platform?.status === 'connected' && platform.period === adPeriod;
+      const data = live ? (key === 'metaAds' ? platform.summary : platform) : null;
+      if (!data) {
+        add(tile, 'small', fetching ? t('جاري التحميل…', 'Loading…') : t('الإجمالي غير متاح', 'Total unavailable'), 'hint');
+        continue;
+      }
+      const action = key === 'metaAds' ? data.clicks : data.swipes;
+      const e = efficiency(data.spend, data.impressions, action);
+      for (const [name, value] of [
+        [t('الإنفاق', 'Spend'), cash(data.spend, data.currency)],
+        [t('الظهور', 'Impressions'), number(data.impressions)],
+        [key === 'metaAds' ? t('النقرات', 'Clicks') : t('السحب للأعلى', 'Swipes'), number(action)],
+        [t('تكلفة ألف ظهور (CPM)', 'CPM'), cash(e.cpm, data.currency)],
+        [key === 'metaAds' ? t('تكلفة النقرة', 'Cost per click') : t('تكلفة السحب', 'Cost per swipe'), cash(e.cpc, data.currency)],
+        [key === 'metaAds' ? t('نسبة النقرات', 'Click rate') : t('نسبة السحب', 'Swipe rate'), percent(e.rate)],
+      ]) add(tile, 'small', name + ' · ' + value);
+      if (data.from && data.to) add(tile, 'small', String(data.from).slice(0, 10) + ' – ' + String(data.to).slice(0, 10), 'hint').dir = 'ltr';
+      if (key === 'snapchat' && data.hasMore) add(tile, 'small', t('تقرير جزئي؛ الإجمالي غير مؤكد.', 'Partial report; totals unavailable.'), 'hint');
+    }
+    add(paid, 'p', t('نقارن تكلفة الظهور والتفاعل، لا ربح الحملة. النقرات والسحب ليست حجوزات. لكل منصة عملتها وفترة التقرير الفعلية، والسجل المتاح قد يختلف بين المنصات.', 'Compare exposure and interaction costs, not campaign profit. Clicks and swipes are not bookings. Each platform retains its own currency and actual reporting dates; available history may differ.'), 'hint');
+    if (!fetching && results?.metaAds?.status === 'connected' && results.metaAds.period === adPeriod && Array.isArray(results.metaAds.placements)) {
+      const breakdown = add(paid, 'section', '', 'pm-card');
+      add(breakdown, 'h3', t('توزيع إعلانات Meta حسب منصة العرض', 'Meta ad performance by publisher platform'));
+      if (!results.metaAds.placements.length) add(breakdown, 'p', t('لا توجد نتائج عرض للفترة.', 'No placement results for this period.'), 'hint');
+      else {
+        const bt = add(add(breakdown, 'div', '', 'pm-table'), 'table');
+        const bh = add(add(bt, 'thead'), 'tr');
+        for (const h of [t('المنصة','Platform'),t('الإنفاق','Spend'),t('الظهور','Impressions'),t('النقرات','Clicks'), 'CPM', 'CPC']) add(bh,'th',h).scope='col';
+        const bb=add(bt,'tbody');
+        for (const item of results.metaAds.placements) {
+          const e=efficiency(item.spend,item.impressions,item.clicks), row=add(bb,'tr');
+          for (const value of [item.platform||'—',cash(item.spend,item.currency),number(item.impressions),number(item.clicks),cash(e.cpm,item.currency),cash(e.cpc,item.currency)]) add(row,'td',value);
+        }
+      }
+      add(breakdown, 'p', t('هذا توزيع الإنفاق داخل Meta، وليس إنفاقاً إضافياً على إجمالي Meta.', 'This is a breakdown of Meta spend, not additional spend.'), 'hint');
     }
 
     const grid = add(root, 'div', '', 'pm-platforms');
@@ -104,18 +178,23 @@
       }
       if (key === 'metaAds') {
         const connected = platform?.status === 'connected';
-        add(tile, 'small', connected ? t('متصل', 'Connected') : t('نجح اختبار القراءة', 'Read test passed'));
+        add(tile, 'small', connected ? t('متصل · بيانات فعلية', 'Connected · live data') : platform?.status === 'authorization_expired' ? t('انتهى أو تعطل التفويض', 'Authorization expired or invalid') : fetching ? t('جاري التحميل…', 'Loading…') : t('القراءة الحالية غير متاحة', 'Current data unavailable'));
         if (connected) {
           add(tile, 'small', t('آخر جلب من Meta', 'Last fetched from Meta') + ' · ' + formatTime.format(new Date(platform.updatedAt)), 'hint');
         } else {
           add(tile, 'small', platform?.status === 'unavailable'
             ? t('تعذر جلب نتائج حملات Paw Ads.', 'Could not load Paw Ads results.')
-            : t('الجلب المباشر بانتظار حفظ توكن الإعلانات على TEST.', 'Live refresh needs the ads token on TEST.'), 'hint');
+            : platform?.status === 'authorization_expired'
+              ? t('يحتاج تفويض الإعلانات إلى مراجعة.', 'Ads authorization needs review.')
+              : platform?.status === 'credentials_required'
+                ? t('التفويض غير محفوظ على TEST.', 'Authorization not saved on TEST.')
+                : t('بانتظار التحديث.', 'Awaiting refresh.'), 'hint');
+          if (Number.isInteger(platform?.diagnostic?.apiCode)) add(tile,'small','Meta API: '+platform.diagnostic.apiCode,'hint');
         }
         continue;
       }
       const live = platform?.status === 'connected';
-      add(tile, 'small', live ? t('متصل', 'Connected') : t('نجح اختبار القراءة', 'Read test passed'));
+      add(tile, 'small', live ? t('متصل · بيانات فعلية', 'Connected · live data') : platform?.status === 'authorization_expired' ? t('التفويض يحتاج مراجعة', 'Authorization needs review') : fetching ? t('جاري التحميل…', 'Loading…') : t('التحديث المباشر غير متاح', 'Live update unavailable'));
       const metrics = live ? platform : platform?.snapshot;
       if (metrics) {
         add(tile, 'small', live ? t('آخر جلب من Meta', 'Last fetched from Meta') + ' · ' + formatTime.format(new Date(platform.updatedAt))
@@ -134,29 +213,11 @@
       }
       if (platform?.status === 'credentials_required') {
         add(tile, 'small', t('التحديث المباشر بانتظار حفظ التفويض على خادم TEST.', 'Live refresh needs authorization saved on TEST.'), 'hint');
-      } else if (platform?.status === 'unavailable') {
+      } else if (platform?.status === 'unavailable' || platform?.status === 'authorization_expired') {
         add(tile, 'small', t('تعذّر الجلب المباشر. تحققي من صلاحية التفويض.', 'Live refresh failed. Check the authorization.'), 'hint');
+        if (Number.isInteger(platform?.diagnostic?.apiCode)) add(tile,'small','Meta API: '+platform.diagnostic.apiCode,'hint');
       }
     }
-
-    const report = add(root, 'section', '', 'pm-card');
-    add(report, 'h3', t('نتائج حملات Paw Ads', 'Paw Ads campaign results'));
-    const filters = add(report, 'div', '', 'pm-filters');
-    const label = add(filters, 'label', t('الفترة', 'Reporting period'));
-    const select = add(label, 'select');
-    for (const [value, name] of [
-      ['maximum', t('السجل المتاح', 'Available history')],
-      ['last_30d', t('آخر ٣٠ يوم', 'Last 30 days')],
-      ['last_90d', t('آخر ٩٠ يوم', 'Last 90 days')],
-    ]) {
-      add(select, 'option', name).value = value;
-    }
-    select.value = adPeriod;
-    select.disabled = fetching;
-    select.addEventListener('change', () => {
-      adPeriod = select.value;
-      void refreshMetrics();
-    });
 
     const snapReport = add(root, 'section', '', 'pm-card');
     add(snapReport, 'h3', t('نتائج حملات Snapchat Ads', 'Snapchat Ads campaign results'));
@@ -171,7 +232,7 @@
         const snapTable = add(add(snapReport, 'div', '', 'pm-table'), 'table');
         const snapHead = add(add(snapTable, 'thead'), 'tr');
         for (const heading of [t('الحملة', 'Campaign'), t('الإنفاق', 'Spend'),
-          t('الظهور', 'Impressions'), t('السحب للأعلى', 'Swipes'), t('مشاهدات الفيديو', 'Video views')]) {
+          t('الظهور', 'Impressions'), t('السحب للأعلى', 'Swipes'), t('مشاهدات الفيديو', 'Video views'), 'CPM', t('تكلفة السحب', 'Cost per swipe'), t('نسبة السحب', 'Swipe rate')]) {
           add(snapHead, 'th', heading).scope = 'col';
         }
         const snapBody = add(snapTable, 'tbody');
@@ -184,6 +245,10 @@
           add(row, 'td', count(campaign.impressions));
           add(row, 'td', count(campaign.swipes));
           add(row, 'td', count(campaign.videoViews));
+          const e=efficiency(campaign.spend,campaign.impressions,campaign.swipes);
+          add(row, 'td', cash(e.cpm,campaign.currency));
+          add(row, 'td', cash(e.cpc,campaign.currency));
+          add(row, 'td', percent(e.rate));
         }
       }
       if (snap.hasMore) add(snapReport, 'p', t('يعرض هذا التقرير جزءًا من الحملات فقط.', 'This report shows only a subset of campaigns.'), 'hint');
@@ -191,12 +256,17 @@
       add(snapReport, 'p', t('لا توجد نتائج سناب مؤكدة للعرض حالياً.', 'No verified Snapchat results are available yet.'), 'hint');
     }
 
+    const report = add(root, 'section', '', 'pm-card');
+    add(report, 'h3', t('نتائج حملات Meta Ads', 'Meta Ads campaign results'));
     const ads = results?.metaAds;
     if (fetching) {
       add(report, 'p', t('جاري جلب نتائج الحملات…', 'Loading campaign results…'), 'hint');
       return;
     }
-    if (ads?.status !== 'connected' || ads.period !== adPeriod) return;
+    if (ads?.status !== 'connected' || ads.period !== adPeriod) {
+      add(report, 'p', t('لا توجد نتائج Meta مؤكدة للعرض حالياً.', 'No verified Meta results are available yet.'), 'hint');
+      return;
+    }
     if (!ads.campaigns.length) {
       add(report, 'p', t('ما رجعت Meta نتائج حملات لهالفترة.', 'Meta returned no campaign results for this period.'), 'hint');
       return;
@@ -206,7 +276,7 @@
     const header = add(add(table, 'thead'), 'tr');
     for (const title of [
       t('الحملة', 'Campaign'), t('الإنفاق', 'Spend'), t('الظهور', 'Impressions'),
-      t('النقرات', 'Clicks'), t('فترة التقرير', 'Report dates'),
+      t('النقرات', 'Clicks'), 'CPM', 'CPC', 'CTR', t('فترة التقرير', 'Report dates'),
     ]) {
       add(header, 'th', title).scope = 'col';
     }
@@ -221,11 +291,15 @@
         : '—');
       add(row, 'td', count(campaign.impressions));
       add(row, 'td', count(campaign.clicks));
+      const e=efficiency(campaign.spend,campaign.impressions,campaign.clicks);
+      add(row,'td',cash(e.cpm,campaign.currency));
+      add(row,'td',cash(e.cpc,campaign.currency));
+      add(row,'td',percent(e.rate));
       const dates = add(row, 'td', campaign.from && campaign.to ? campaign.from + ' – ' + campaign.to : '—');
       dates.dir = 'ltr';
     }
     if (ads.hasMore) {
-      add(report, 'p', t('نعرض أول ٢٥ حملة لهالفترة.', 'Showing the first 25 campaigns for this period.'), 'hint');
+      add(report, 'p', t('تقرير الحملات جزئي؛ توجد نتائج إضافية.', 'Campaign report is partial; more results exist.'), 'hint');
     }
   }
 

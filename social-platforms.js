@@ -6,7 +6,7 @@
     ['facebook', 'فيسبوك', 'Facebook', '#3478d4'],
     ['metaAds', 'إعلانات Meta', 'Meta Ads', '#2465ae'],
     ['whatsapp', 'واتساب', 'WhatsApp', '#249366'],
-    ['snapchat', 'سناب شات', 'Snapchat', '#d3a211', 'بانتظار التفويض', 'Authorization pending', 'بيانات حساب الإعلانات وصلت. باقي تفويض سناب على TEST.', 'Ad account details received. Snapchat authorization is pending on TEST.'],
+    ['snapchat', 'سناب شات', 'Snapchat', '#d3a211'],
     ['tiktok', 'تيك توك', 'TikTok', '#5e5579', 'قيد المراجعة', 'In review', 'ناطرين رد تيك توك على طلب التطبيق.', 'Waiting for TikTok to review the application.'],
     ['youtube', 'يوتيوب', 'YouTube', '#ca5656', 'بانتظار التفويض', 'Authorization pending', 'بيانات القناة وصلت. باقي تفويض قراءة إحصائيات يوتيوب على TEST.', 'Channel details received. YouTube Analytics authorization is pending on TEST.'],
     ['googleAds', 'إعلانات Google', 'Google Ads', '#4b8b79', 'بانتظار إعداد الربط', 'Setup pending', 'رقم حساب الإعلانات وصل. باقي إعداد تفويض Google Ads وواجهة API على TEST.', 'Customer ID received. Google Ads API access and authorization setup are pending on TEST.'],
@@ -37,12 +37,12 @@
     root.replaceChildren();
     const title = add(root, 'div', '', 'section');
     add(title, 'h3', t('إحصائيات المنصات وحالة الربط', 'Platform insights and connection status'));
-    const refresh = add(title, 'button', fetching ? t('جاري التحديث…', 'Refreshing…') : t('تحديث Meta', 'Refresh Meta'), 'btn soft');
+    const refresh = add(title, 'button', fetching ? t('جاري التحديث…', 'Refreshing…') : t('تحديث الإحصائيات', 'Refresh insights'), 'btn soft');
     refresh.type = 'button';
     refresh.disabled = fetching;
     refresh.addEventListener('click', refreshMetrics);
     if (failed) {
-      const error = add(root, 'p', t('تعذر تحميل نتائج Meta. جربي تحديث Meta مرة ثانية.', 'Meta results could not be loaded. Try Refresh Meta again.'), 'hint');
+      const error = add(root, 'p', t('تعذر تحميل نتائج المنصات. جربي تحديث الإحصائيات مرة ثانية.', 'Platform results could not be loaded. Try refreshing insights again.'), 'hint');
       error.setAttribute('role', 'status');
     }
 
@@ -75,6 +75,30 @@
         } else {
           add(tile, 'small', fetching ? t('جاري التحميل…', 'Loading…')
             : t('تعذّر تحميل إحصائيات واتساب.', 'WhatsApp statistics could not be loaded.'), 'hint');
+        }
+        continue;
+      }
+      if (key === 'snapchat') {
+        const connected = platform?.status === 'connected' && platform.period === adPeriod;
+        add(tile, 'small', connected ? t('متصل · بيانات فعلية', 'Connected · live data')
+          : fetching ? t('جاري جلب الإحصائيات…', 'Loading insights…')
+          : platform?.status === 'authorization_required' ? t('التفويض مطلوب', 'Authorization required')
+          : t('تعذر جلب الإحصائيات', 'Insights unavailable'));
+        if (connected) {
+          add(tile, 'small', t('آخر جلب من سناب', 'Last fetched from Snapchat') + ' · ' + formatTime.format(new Date(platform.updatedAt)), 'hint');
+          const money = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+          for (const [field, arLabel, enLabel] of [
+            ['spend', 'الإنفاق', 'Spend'], ['impressions', 'الظهور', 'Impressions'],
+            ['swipes', 'السحب للأعلى', 'Swipes'], ['videoViews', 'مشاهدات الفيديو', 'Video views'],
+          ]) {
+            const value = platform[field];
+            add(tile, 'small', t(arLabel, enLabel) + ' · ' + (Number.isFinite(value)
+              ? field === 'spend' ? money.format(value) + ' ' + platform.currency : formatNumber.format(value)
+              : '—'));
+          }
+          if (platform.hasMore) add(tile, 'small', t('النتائج جزئية؛ لا نعرض إجماليات غير مكتملة.', 'Partial results; incomplete totals are hidden.'), 'hint');
+        } else if (!fetching && platform?.status === 'unavailable') {
+          add(tile, 'small', t('لم يرجع سناب تقريرًا صالحًا. لا نعرض أرقامًا افتراضية.', 'Snapchat did not return a valid report. No estimated values are shown.'), 'hint');
         }
         continue;
       }
@@ -134,6 +158,39 @@
       void refreshMetrics();
     });
 
+    const snapReport = add(root, 'section', '', 'pm-card');
+    add(snapReport, 'h3', t('نتائج حملات Snapchat Ads', 'Snapchat Ads campaign results'));
+    const snap = results?.snapchat;
+    if (fetching) {
+      add(snapReport, 'p', t('جاري جلب نتائج سناب…', 'Loading Snapchat results…'), 'hint');
+    } else if (snap?.status === 'connected' && snap.period === adPeriod && Array.isArray(snap.campaigns)) {
+      if (snap.from && snap.to) add(snapReport, 'p', snap.from.slice(0, 10) + ' – ' + snap.to.slice(0, 10), 'hint').dir = 'ltr';
+      if (!snap.campaigns.length) {
+        add(snapReport, 'p', t('لم يرجع سناب حملات لهذه الفترة.', 'Snapchat returned no campaigns for this period.'), 'hint');
+      } else {
+        const snapTable = add(add(snapReport, 'div', '', 'pm-table'), 'table');
+        const snapHead = add(add(snapTable, 'thead'), 'tr');
+        for (const heading of [t('الحملة', 'Campaign'), t('الإنفاق', 'Spend'),
+          t('الظهور', 'Impressions'), t('السحب للأعلى', 'Swipes'), t('مشاهدات الفيديو', 'Video views')]) {
+          add(snapHead, 'th', heading).scope = 'col';
+        }
+        const snapBody = add(snapTable, 'tbody');
+        const money = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+        const count = value => Number.isFinite(value) ? formatNumber.format(value) : '—';
+        for (const campaign of snap.campaigns) {
+          const row = add(snapBody, 'tr');
+          add(row, 'td', campaign.name || '—');
+          add(row, 'td', Number.isFinite(campaign.spend) ? money.format(campaign.spend) + ' ' + (campaign.currency || '') : '—');
+          add(row, 'td', count(campaign.impressions));
+          add(row, 'td', count(campaign.swipes));
+          add(row, 'td', count(campaign.videoViews));
+        }
+      }
+      if (snap.hasMore) add(snapReport, 'p', t('يعرض هذا التقرير جزءًا من الحملات فقط.', 'This report shows only a subset of campaigns.'), 'hint');
+    } else {
+      add(snapReport, 'p', t('لا توجد نتائج سناب مؤكدة للعرض حالياً.', 'No verified Snapchat results are available yet.'), 'hint');
+    }
+
     const ads = results?.metaAds;
     if (fetching) {
       add(report, 'p', t('جاري جلب نتائج الحملات…', 'Loading campaign results…'), 'hint');
@@ -184,7 +241,7 @@
       results = data;
     } catch {
       failed = true;
-      if (results) results = { ...results, metaAds: null, whatsapp: null };
+      if (results) results = { ...results, metaAds: null, whatsapp: null, snapchat: null };
     } finally {
       fetching = false;
       if (current()) render(current());

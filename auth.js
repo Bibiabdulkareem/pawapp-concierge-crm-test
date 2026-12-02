@@ -340,6 +340,11 @@
   };
 
 
+  function strongStaffPassword(value) {
+    return value.length >= 12 && /[a-z]/.test(value) && /[A-Z]/.test(value) && /[0-9]/.test(value) && /[^A-Za-z0-9\s]/.test(value);
+  }
+  const staffPasswordHint=()=>mfaText('الباسورد المؤقت: 12 خانة على الأقل، حرف كبير وصغير، رقم ورمز. اختاري باسورد غير شائع.','Temporary password: at least 12 characters, uppercase, lowercase, a number and a symbol. Choose a password that is not commonly used.');
+
   // Use the existing employee record; never create a duplicate by guessing the name.
   window.pawAdminSelectEmployee = async function(employeeId) {
     if (window.PAWAPP_AUTH?.access?.role !== 'admin') return;
@@ -352,7 +357,9 @@
     const message = el('adminCreateUserMessage');
     if (name) name.value = employeeId && option ? option.textContent.trim() : '';
     if (email) { email.value = ''; email.readOnly = false; }
-    if (password) password.value = '';
+    if (password) { password.value = ''; password.disabled = false; }
+    const action = el('adminCreateUserButton');
+    if (action) action.textContent = mfaText('حفظ الصلاحية وإنشاء حساب الدخول','Save role and create login');
     if (role) role.value = 'operations';
     if (message) message.textContent = '';
     if (!employeeId) return;
@@ -368,9 +375,11 @@
     if (a) {
       if (email) { email.value = a.email||''; email.readOnly = !!a.auth_user_id; }
       if (role) role.value = a.role||'operations';
+      if (password) password.disabled = !!a.auth_user_id;
+      if (action) action.textContent = a.auth_user_id ? mfaText('تحديث الصلاحية','Update role') : mfaText('إعادة محاولة تفعيل الحساب','Retry account activation');
       if (message) message.textContent = a.auth_user_id
         ? 'هذا الموظف عنده حساب دخول. تقدرين تغيرين الصلاحية، لكن الباسورد يتغيّر من حساب الموظف نفسه.'
-        : 'الصلاحية محفوظة، لكن حساب الدخول مو مفعّل. اكتبي باسورد مؤقت للتفعيل.';
+        : mfaText('الصلاحية محفوظة، لكن حساب الدخول مو مفعّل. اكتبي باسورد مؤقت جديد ثم اضغطي إعادة محاولة التفعيل.','Role saved; login not activated. Enter a new temporary password, then retry activation.');
     } else if (message) {
       message.textContent = 'اختاري الإيميل والصلاحية وحطي باسورد مؤقت لهذا الموظف.';
     }
@@ -420,7 +429,8 @@
         if (updated.error) throw updated.error;
         status('تم تحديث صلاحية '+employee.data.name+' بنجاح. حساب الدخول الحالي والباسورد ما تغيروا.');
       } else {
-        if (password.length < 12) throw new Error('الباسورد المؤقت لازم يكون 12 حرفاً أو أكثر.');
+        if (!strongStaffPassword(password)) throw new Error(staffPasswordHint());
+        if (role==='admin') throw new Error(mfaText('فعّلي حساب الموظف أولاً بصلاحية موظف، ثم تحققي من الإيميل قبل رفع الصلاحية للأدمن.','Activate and email-verify the staff account before promoting to admin.'));
         let result;
         if (existing) {
           result = await sb.from('test_employee_access')
@@ -440,8 +450,10 @@
         });
         const signup = await secondary.auth.signUp({email,password});
         if (signup.error) {
-          status('تم حفظ الصلاحية لكن لم يتم تفعيل حساب الدخول: '+signup.error.message+
-            '. الحساب يظل بانتظار التفعيل.');
+          const reason=String(signup.error.message||'');
+          status(/password|weak/i.test(reason) ? staffPasswordHint()+' '+mfaText('لم يتم إنشاء حساب الدخول. غيري الباسورد واضغطي إعادة محاولة التفعيل.','Login not created. Change the password and retry activation.') : mfaText('تم حفظ الصلاحية لكن لم يتم تفعيل حساب الدخول: ','Role saved, but login was not activated: ')+reason);
+          if (button) button.textContent=mfaText('إعادة محاولة تفعيل الحساب','Retry account activation');
+          if (window.renderAdminAccess) await window.renderAdminAccess();
           return;
         }
         const checked = await sb.from('test_employee_access')
@@ -451,7 +463,9 @@
           status('تم حفظ الصلاحية، لكن حساب الدخول لم يرتبط بعد. جربي تفعيل الحساب من شاشة الدخول أو راجعي رسالة التأكيد.');
           return;
         }
-        status('تم تفعيل حساب '+employee.data.name+' بالصلاحية المحددة. يمكنها تسجيل الدخول بالإيميل والباسورد المؤقت.');
+        status(mfaText('تم تفعيل الحساب. أعطي الموظفة الباسورد المؤقت بطريقة آمنة. سيصل كود التحقق عند تسجيل الدخول، وليس عند إضافة الاسم.','Account activated. Share the temporary password securely. The verification code is sent at sign-in, not when adding the employee.'));
+        if (button) button.textContent=mfaText('تحديث الصلاحية','Update role');
+        if (el('adminEmployeePassword')) el('adminEmployeePassword').disabled=true;
       }
       if (el('adminEmployeePassword')) el('adminEmployeePassword').value='';
       if (window.renderAdminAccess) await window.renderAdminAccess();

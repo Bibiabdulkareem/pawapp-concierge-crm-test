@@ -33,8 +33,8 @@
       if(Date.now()-start>20000)throw new Error('تأخر تحميل النظام. أعيدي المحاولة.');
       await new Promise(resolve=>setTimeout(resolve,50));
     }
-    try{await script('social-platforms.js?v=20261202-decision-kpis');}catch(e){console.warn('Optional platform insights unavailable',e);}
-    try{await script('marketing-ui.js?v=20261202-source-kpis');}catch(e){console.warn('Optional marketing module unavailable',e);}
+    try{await script('social-platforms.js?v=20261202-color-tabs');}catch(e){console.warn('Optional platform insights unavailable',e);}
+    try{await script('marketing-ui.js?v=20261202-color-tabs');}catch(e){console.warn('Optional marketing module unavailable',e);}
     await window.loadData();
     await window.PawFinanceInstall();
     await script('customer-phone-lookup.js?v=20261125-i18n3');

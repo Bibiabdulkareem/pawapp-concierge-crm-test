@@ -3111,10 +3111,21 @@ window.sourceLabel = function(src){
           '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">'+
             '<div><b>'+esc(e.name||'موظف')+'</b>'+
               '<div class="hint">'+esc(a&&a.email?a.email:'ما في إيميل')+' • '+esc(roleLabel)+'</div></div>'+
-            '<span class="status '+cls+'">'+esc(state)+'</span>'+
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="status '+cls+'">'+esc(state)+'</span>'+
+              '<button type="button" class="btn soft" data-employee-account="'+esc(String(e.id))+'">'+esc(window.PawI18n?.language==='en'?(a?.auth_user_id?'Manage account':'Activate account'):(a?.auth_user_id?'إدارة الحساب':'تفعيل / إعادة المحاولة'))+'</button></div>'+
           '</div>'+
         '</div>';
       }).join(''):'<div class="hint">تعذر تحميل أسماء الموظفين. جربي Refresh.</div>';
+      box.querySelectorAll('[data-employee-account]').forEach(btn=>{
+        btn.addEventListener('click',async()=>{
+          if(!employeeSelect||!window.pawIsAdmin?.())return;
+          employeeSelect.value=btn.dataset.employeeAccount;
+          await window.pawAdminSelectEmployee(employeeSelect.value);
+          employeeSelect.scrollIntoView({behavior:'smooth',block:'center'});
+          const password=document.getElementById('adminEmployeePassword');
+          if(password&&!password.disabled)password.focus({preventScroll:true});
+        });
+      });
     };
 
     const showPageBeforeAdmin=window.showPage;

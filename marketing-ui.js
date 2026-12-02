@@ -1,24 +1,25 @@
 /* TEST-only marketing analytics: no external calls, no writes, no secrets. */
 function sourceKey(v){
  const k=String(v||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
- const aliases={tiktok:'tiktok',instagram:'instagram',facebook:'facebook',whatsapp:'whatsapp',snapchat:'snapchat',google:'google',referral:'referral',existingcustomer:'existing',historicalexcel:'excel',bookingform:'form',bookingformtest:'form',petinfo:'form',petinformationform:'form','استشارههاتفيه':'phone','استشارةهاتفية':'phone'};
+ const aliases={tiktok:'tiktok',instagram:'instagram',facebook:'facebook',whatsapp:'whatsapp',whatsappquick:'whatsapp',snapchat:'snapchat',google:'google',referral:'referral',existingcustomer:'existing',historicalexcel:'excel',bookingform:'form',bookingformtest:'form',petinfo:'form',petinformationform:'form','استشارههاتفيه':'phone','استشارةهاتفية':'phone'};
  return Object.prototype.hasOwnProperty.call(aliases,k)?aliases[k]:'unknown';
 }
 function summarizeMarketing(cases,lines,normalize,filters={}){
  const rows=cases.filter(c=>c.workflow_status!=='cancelled'&&(!filters.from||c.service_date&&c.service_date>=filters.from)&&(!filters.to||c.service_date&&c.service_date<=filters.to)&&(!filters.source||sourceKey(c.source)===filters.source));
  const ids=new Map(rows.map(c=>[String(c.id),sourceKey(c.source)])), groups=new Map(),phones=new Set();
+ const completedStatuses=new Set(['appointment_completed','payment_completed','closed']);
  for(const c of rows){
   const key=sourceKey(c.source);
-  if(!groups.has(key))groups.set(key,{key,cases:0,phones:new Set(),total:0n,fee:0n,collected:0n});
+  if(!groups.has(key))groups.set(key,{key,cases:0,completed:0,phones:new Set(),total:0n,fee:0n,collected:0n});
   const g=groups.get(key),p=normalize(c.client_phone);
-  g.cases++;if(p){g.phones.add(p);phones.add(p);}
+  g.cases++;if(completedStatuses.has(c.workflow_status))g.completed++;if(p){g.phones.add(p);phones.add(p);}
  }
  for(const l of lines){
   const key=ids.get(String(l.caseId));if(!key||l.cancelled)continue;
   const g=groups.get(key);g.total+=l.total??0n;g.fee+=l.paw??0n;g.collected+=l.pawCollected??0n;
  }
  const ordered=[...groups.values()].sort((a,b)=>b.cases-a.cases||a.key.localeCompare(b.key));
- return {cases:rows.length,phones:phones.size,total:ordered.reduce((a,g)=>a+g.total,0n),fee:ordered.reduce((a,g)=>a+g.fee,0n),collected:ordered.reduce((a,g)=>a+g.collected,0n),groups:ordered};
+ return {cases:rows.length,completed:ordered.reduce((a,g)=>a+g.completed,0),phones:phones.size,total:ordered.reduce((a,g)=>a+g.total,0n),fee:ordered.reduce((a,g)=>a+g.fee,0n),collected:ordered.reduce((a,g)=>a+g.collected,0n),groups:ordered};
 }
 (function marketingUI(){
 'use strict';
@@ -87,14 +88,18 @@ function render(){
  if(from&&to&&from>to){el('p',tr('تاريخ البداية بعد النهاية.','Start date is after end date.'),'hint',b);return;}
  const stats=summarizeMarketing(data.cases||[],model.lines||[],F.validPhone,{from,to,source});
  const metrics=el('div',undefined,'pm-metrics',b);
- metric(metrics,tr('العمليات','Cases'),stats.cases);metric(metrics,tr('أرقام العملاء المختلفة','Distinct customer phones'),stats.phones);metric(metrics,tr('قيمة الخدمات والنقل','Service & transport value'),money(stats.total));metric(metrics,tr('عمولات PawApp المستحقة','Earned PawApp fees'),money(stats.fee));
+ metric(metrics,tr('العمليات','Cases'),stats.cases);metric(metrics,tr('العمليات المكتملة','Completed cases'),stats.completed);metric(metrics,tr('نسبة اكتمال العمليات','Case completion rate'),stats.cases?(100*stats.completed/stats.cases).toFixed(1)+'%':'—');
+ metric(metrics,tr('أرقام العملاء المختلفة','Distinct customer phones'),stats.phones,tr('لا تعني بالضرورة عملاء جدداً','Not necessarily new customers'));metric(metrics,tr('قيمة الخدمات والنقل','Service & transport value'),money(stats.total));metric(metrics,tr('عمولات PawApp المستحقة','Earned PawApp fees'),money(stats.fee));metric(metrics,tr('عمولات PawApp المحصلة','Collected PawApp fees'),money(stats.collected));
+ const unknown=stats.groups.filter(g=>['unknown','excel','form'].includes(g.key)).reduce((n,g)=>n+g.cases,0);
+ metric(metrics,tr('عمليات دون قناة محددة','Cases with unknown channel'),unknown+(stats.cases?' · '+(100*unknown/stats.cases).toFixed(1)+'%':''));
+ el('p',tr('للمقارنة المالية مع الإعلانات اختاري نفس الفترة يدوياً. لا نحسب تكلفة اكتساب العميل أو عائد الإعلان (ROAS) قبل ربط الحجز بإعلان محدد وتوحيد العملة.','For financial comparison with ads, manually select the same dates. Customer acquisition cost and ROAS require verified booking-to-ad attribution and a common currency.'),'hint',b);
  const chart=el('div',undefined,'pm-chart',b),donut=el('div',undefined,'pm-donut',chart),center=el('div',undefined,'pm-donut-center',donut);el('strong',stats.cases,'',center);el('small',tr('عملية','Cases'),'hint',center);
  let pos=0;donut.style.background=stats.cases?'conic-gradient('+stats.groups.map(g=>{const a=pos;pos+=100*g.cases/stats.cases;return labels[g.key][2]+' '+a+'% '+pos+'%';}).join(',')+')':'#e3e9f0';
  const legend=el('div',undefined,'pm-legend',chart);
  for(const g of stats.groups){const row=el('div',undefined,'pm-legend-line',legend),dot=el('i',undefined,'pm-dot',row);dot.style.background=labels[g.key][2];el('span',name(g.key),'',row);el('strong',g.cases+' · '+(100*g.cases/stats.cases).toFixed(1)+'%','',row);}
  const tableBox=el('div',undefined,'pm-table',b),table=el('table',undefined,'',tableBox),head=el('thead',undefined,'',table),hr=el('tr',undefined,'',head);
- for(const label of [tr('المصدر','Source'),tr('العمليات','Cases'),tr('أرقام مختلفة','Distinct phones'),tr('قيمة الخدمات','Service value'),tr('عمولات مستحقة','Earned fees'),tr('عمولات محصلة','Collected fees')])el('th',label,'',hr);
- const tbody=el('tbody',undefined,'',table);for(const g of stats.groups){const row=el('tr',undefined,'',tbody);for(const v of [name(g.key),g.cases,g.phones.size,money(g.total),money(g.fee),money(g.collected)])el('td',v,'',row);}
+ for(const label of [tr('المصدر','Source'),tr('العمليات','Cases'),tr('مكتملة','Completed'),tr('نسبة الاكتمال','Completion rate'),tr('أرقام مختلفة','Distinct phones'),tr('قيمة الخدمات','Service value'),tr('عمولات مستحقة','Earned fees'),tr('عمولات محصلة','Collected fees')])el('th',label,'',hr);
+ const tbody=el('tbody',undefined,'',table);for(const g of stats.groups){const row=el('tr',undefined,'',tbody);for(const v of [name(g.key),g.cases,g.completed,g.cases?(100*g.completed/g.cases).toFixed(1)+'%':'—',g.phones.size,money(g.total),money(g.fee),money(g.collected)])el('td',v,'',row);}
  if(!stats.cases)el('p',tr('لا توجد نتائج للفترة المختارة.','No results for the selected period.'),'hint',b);
  el('p',tr('قد يظهر الرقم نفسه في عدة مصادر؛ لا تُجمع الأعداد المختلفة عبر المصادر. العمولات ليست صافي الربح.','The same phone can occur in multiple sources; distinct counts are not additive. Fees are not net profit.'),'hint',b);
  if(!window.PawPlatformInsights || window.PAWAPP_AUTH?.access?.role!=='admin'){

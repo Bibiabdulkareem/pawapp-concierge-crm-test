@@ -345,6 +345,63 @@
   }
   const staffPasswordHint=()=>mfaText('الباسورد المؤقت: 12 خانة على الأقل، حرف كبير وصغير، رقم ورمز. اختاري باسورد غير شائع.','Temporary password: at least 12 characters, uppercase, lowercase, a number and a symbol. Choose a password that is not commonly used.');
 
+  // Temporary staff passwords exist only in the current form; reveal/copy is explicit.
+  function syncStaffPasswordTools() {
+    const field=el('adminEmployeePassword');
+    const show=el('adminEmployeePasswordToggle');
+    const copy=el('adminEmployeePasswordCopy');
+    const allowed=window.PAWAPP_AUTH?.access?.role==='admin' && !!field && !field.disabled && !!el('adminEmployeeSelect')?.value;
+    if (!field) return;
+    if (!allowed) field.type='password';
+    const visible=field.type==='text';
+    if (show) {
+      show.disabled=!allowed;
+      show.setAttribute('aria-pressed',String(visible));
+      show.setAttribute('aria-label',visible?mfaText('إخفاء الباسورد','Hide password'):mfaText('إظهار الباسورد','Show password'));
+      const label=el('adminEmployeePasswordToggleLabel');
+      if (label) label.textContent=visible?mfaText('إخفاء','Hide'):mfaText('إظهار','Show');
+      const eye=el('adminEmployeePasswordEyeSlash');
+      if (eye) eye.style.display=visible?'':'none';
+    }
+    if (copy) copy.disabled=!allowed||!field.value;
+  }
+  function clearStaffPassword() {
+    const field=el('adminEmployeePassword');
+    if (field) { field.value=''; field.type='password'; }
+    const status=el('adminEmployeePasswordStatus');
+    if(status) status.textContent='';
+    syncStaffPasswordTools();
+  }
+  window.pawStaffPasswordChanged=function() {
+    const status=el('adminEmployeePasswordStatus');
+    if(status) status.textContent='';
+    syncStaffPasswordTools();
+  };
+  window.pawToggleStaffPassword=function() {
+    const field=el('adminEmployeePassword');
+    if(window.PAWAPP_AUTH?.access?.role!=='admin'||!field||field.disabled||!el('adminEmployeeSelect')?.value)return;
+    field.type=field.type==='password'?'text':'password';
+    syncStaffPasswordTools();
+  };
+  window.pawCopyStaffPassword=async function() {
+    const field=el('adminEmployeePassword');
+    const status=el('adminEmployeePasswordStatus');
+    if(window.PAWAPP_AUTH?.access?.role!=='admin'||!field||field.disabled||!field.value||!el('adminEmployeeSelect')?.value)return;
+    try {
+      if(!navigator.clipboard?.writeText)throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(field.value);
+      if(status) status.textContent=mfaText('تم نسخ الباسورد المؤقت','Temporary password copied');
+    } catch(_) {
+      field.type='text';
+      syncStaffPasswordTools();
+      field.focus();
+      field.select();
+      if(status) status.textContent=mfaText('الباسورد محدد؛ انسخيه من قائمة النسخ في جهازج.','Password selected; use your device’s Copy command.');
+    }
+  };
+  document.addEventListener('paw-language-change',syncStaffPasswordTools);
+  document.addEventListener('DOMContentLoaded',syncStaffPasswordTools);
+
   // Use the existing employee record; never create a duplicate by guessing the name.
   window.pawAdminSelectEmployee = async function(employeeId) {
     if (window.PAWAPP_AUTH?.access?.role !== 'admin') return;
@@ -357,7 +414,8 @@
     const message = el('adminCreateUserMessage');
     if (name) name.value = employeeId && option ? option.textContent.trim() : '';
     if (email) { email.value = ''; email.readOnly = false; }
-    if (password) { password.value = ''; password.disabled = false; }
+    if (password) { password.disabled = false; }
+    clearStaffPassword();
     const action = el('adminCreateUserButton');
     if (action) action.textContent = mfaText('حفظ الصلاحية وإنشاء حساب الدخول','Save role and create login');
     if (role) role.value = 'operations';
@@ -376,6 +434,7 @@
       if (email) { email.value = a.email||''; email.readOnly = !!a.auth_user_id; }
       if (role) role.value = a.role||'operations';
       if (password) password.disabled = !!a.auth_user_id;
+      syncStaffPasswordTools();
       if (action) action.textContent = a.auth_user_id ? mfaText('تحديث الصلاحية','Update role') : mfaText('إعادة محاولة تفعيل الحساب','Retry account activation');
       if (message) message.textContent = a.auth_user_id
         ? 'هذا الموظف عنده حساب دخول. تقدرين تغيرين الصلاحية، لكن الباسورد يتغيّر من حساب الموظف نفسه.'
@@ -467,7 +526,7 @@
         if (button) button.textContent=mfaText('تحديث الصلاحية','Update role');
         if (el('adminEmployeePassword')) el('adminEmployeePassword').disabled=true;
       }
-      if (el('adminEmployeePassword')) el('adminEmployeePassword').value='';
+      clearStaffPassword();
       if (window.renderAdminAccess) await window.renderAdminAccess();
     } catch (err) {
       status('تعذر إكمال العملية: '+String(err?.message||err));
@@ -517,6 +576,7 @@
   };
 
   window.pawAuthSignOut = async function() {
+    clearStaffPassword();
     await sb.auth.signOut();
     location.reload();
   };

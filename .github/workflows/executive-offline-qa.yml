@@ -1,0 +1,107 @@
+name: Executive dashboard offline QA
+on:
+  push:
+    branches: ["qa/executive-dashboard-20261203"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/executive-dashboard-20261203'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Syntax checks
+        run: |
+          node --check finance-core.js
+          node --check finance-ui.js
+          node --check marketing-ui.js
+          node --check social-platforms.js
+          node --check finance-entry.js
+      - name: Install browser tooling
+        run: |
+          pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium webkit
+      - name: Browser QA using only synthetic data
+        run: |
+          python - <<'PY'
+          import pathlib, re, copy, sys, json
+          from playwright.sync_api import sync_playwright, expect
+          sys.path.insert(0, 'tests')
+          from finance_browser import Fixture
+          root=pathlib.Path('.')
+          markup=re.sub(r'<script\b[^>]*>.*?</script\s*>','', (root/'index.html').read_text(), flags=re.I|re.S)
+          markup=re.sub(r'<link\b[^>]*>', '', markup, flags=re.I)
+          finance=(root/'finance-ui.js').read_text()
+          home=finance[:finance.index('function renderDashboard(){')]
+          order=finance[finance.index('function orderHomeSections(){'):finance.index('function renderProviders(){')]
+          harness=home+order+"""
+          const srAllowed=()=>['admin','accountant'].includes(window.PAWAPP_AUTH?.access?.role);
+          const calDate=x=>x;
+          snapshot=window.qaFixture;model=F.project(snapshot);recordedPayments=[];
+          window.qaRenderHome=()=>{renderHomeAnalytics();orderHomeSections();};
+          window.qaMarketing=()=>window.PawMarketingRender(snapshot,model);
+          };
+          """
+          state=Fixture().state
+          a,b=state['cases']
+          a['source']='tiktok';a['workflow_status']='closed'
+          b['source']='instagram';b['workflow_status']='closed'
+          for id,source,phone in [(3,'historical_excel','55550001'),(4,'manual_test','55550002'),(5,'whatsapp_quick','55550003'),(6,'phone_call','55550004'),(7,'booking_form','55550005')]:
+              c=copy.deepcopy(b);c.update(id=id,source=source,client_phone=phone,workflow_status='closed');state['cases'].append(c)
+          report={'snapchat':{'status':'connected','period':'maximum','spend':79.98,'impressions':35138,'swipes':377,'videoViews':543,'currency':'USD','campaigns':[{'name':'QA campaign','spend':79.98,'impressions':35138,'swipes':377,'videoViews':543,'currency':'USD'}]},'instagram':{'status':'authorization_expired'},'facebook':{'status':'authorization_expired'},'metaAds':{'status':'authorization_expired'},'whatsapp':{'status':'available','received':2}}
+          out=pathlib.Path('tests/results/executive');out.mkdir(parents=True,exist_ok=True)
+          with sync_playwright() as p:
+              for browser_name in ('chromium','webkit'):
+                  browser=getattr(p,browser_name).launch()
+                  for lang in ('ar','en'):
+                      for width,height in ((390,844),(1280,900)):
+                          page=browser.new_page(viewport={'width':width,'height':height},timezone_id='Asia/Kuwait')
+                          page.route('**/*',lambda route:route.abort())
+                          errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                          page.set_content(markup)
+                          page.evaluate("""([state,report,lang])=>{
+                              document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';
+                              document.querySelectorAll('.authGate').forEach(e=>e.remove());
+                              window.qaFixture=state;window.PawI18n={language:lang,t:(ar,en)=>lang==='en'?(en??ar):ar};
+                              window.PAWAPP_AUTH={access:{role:'admin'},client:{functions:{invoke:async()=>({data:report})}}};
+                              window.showPage=id=>{document.querySelectorAll('.page').forEach(e=>e.classList.toggle('active',e.id===id));if(id==='marketing')window.PawMarketingOpen?.();};
+                          }""",[state,report,lang])
+                          for name in ('finance-core.js','social-platforms.js','marketing-ui.js'):page.add_script_tag(content=(root/name).read_text())
+                          page.add_script_tag(content=harness)
+                          page.evaluate("async()=>{await window.PawFinanceInstall();qaRenderHome();qaMarketing()}")
+                          expect(page.locator('#pawHomeSources')).to_be_visible()
+                          expect(page.locator('#pawHomeSources .ha-donut b')).to_have_text('7')
+                          sources=page.locator('#pawHomeSources').inner_text()
+                          assert 'TikTok' not in sources and 'Instagram' not in sources, sources
+                          assert ('السوشال ميديا' if lang=='ar' else 'Social media') in sources
+                          assert 'WhatsApp' in sources
+                          assert page.locator('#pawHomeRankings .ha-rank').count()==4
+                          expect(page.locator('#dashboardRecentCards')).to_be_hidden()
+                          page.locator('#haMoreFilters').click()
+                          expect(page.locator('#haFrom')).to_be_visible()
+                          page.locator('#haMoreFilters').click()
+                          expect(page.locator('#haFrom')).to_be_hidden()
+                          page.screenshot(path=str(out/f'{browser_name}-{lang}-{width}-home.png'))
+                          page.evaluate("showPage('marketing')")
+                          rootloc=page.locator('[data-paw-platform-insights]')
+                          expect(rootloc).to_be_visible()
+                          expect(rootloc.get_by_text('QA campaign',exact=True)).to_be_attached(timeout=10000)
+                          snap=rootloc.locator('details.pm-platform').filter(has=page.locator('summary').filter(has_text='Recorded customers' if lang=='en' else 'عملاء مسجلون')).filter(has_text='Snapchat' if lang=='en' else 'سناب شات').first
+                          snap.locator('summary').click()
+                          expect(snap.get_by_text('Tracking unverified' if lang=='en' else 'التتبع غير مؤكد',exact=True)).to_be_visible()
+                          assert snap.locator('.pm-platform-kpis').count()==2
+                          page.screenshot(path=str(out/f'{browser_name}-{lang}-{width}-marketing.png'))
+                          assert not errors, errors
+                          print(f'PASS {browser_name} {lang} {width}: grouped sources, rankings, hidden recent cards, filters, real DOM marketing cards, unknown attribution')
+                          page.close()
+                  browser.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: executive-offline-browser-evidence
+          path: tests/results/executive/
+          retention-days: 7

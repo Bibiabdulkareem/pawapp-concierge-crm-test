@@ -115,7 +115,8 @@ jobs:
                           expect(rootloc.get_by_text('QA campaign',exact=True)).to_be_attached(timeout=10000)
                           snap=rootloc.locator('details.pm-platform').filter(has=page.locator('summary').filter(has_text='Recorded customers' if lang=='en' else 'عملاء مسجلون')).filter(has_text='Snapchat' if lang=='en' else 'سناب شات').first
                           tt=rootloc.locator('details.pm-platform').filter(has=page.locator('summary').filter(has_text='Recorded customers' if lang=='en' else 'عملاء مسجلون')).filter(has_text='TikTok' if lang=='en' else 'تيك توك').first
-                          expect(tt.locator('summary')).to_contain_text('1')
+                          expected_digit='١' if lang=='ar' else '1'
+                          expect(tt.locator('summary')).to_contain_text(('عملاء مسجلون · ' if lang=='ar' else 'Recorded customers · ')+expected_digit+' | '+('عمليات · ' if lang=='ar' else 'Cases · ')+expected_digit)
                           snap.locator('summary').click()
                           expect(snap.get_by_text('Tracking unverified' if lang=='en' else 'التتبع غير مؤكد',exact=True)).to_be_visible()
                           assert snap.locator('.pm-platform-kpis').count()==2

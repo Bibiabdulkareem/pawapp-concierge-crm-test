@@ -47,9 +47,9 @@ jobs:
           """
           state=Fixture().state
           a,b=state['cases']
-          a['source']='tiktok';a['workflow_status']='closed'
-          b['source']='instagram';b['workflow_status']='closed'
-          for id,source,phone in [(3,'historical_excel','55550001'),(4,'manual_test','55550002'),(5,'whatsapp_quick','55550003'),(6,'phone_call','55550004'),(7,'booking_form','55550005')]:
+          a['source']='تيك توك';a['workflow_status']='closed'
+          b['source']='إنستغرام';b['workflow_status']='closed'
+          for id,source,phone in [(3,'historical_excel','55550001'),(4,'manual_test','55550002'),(5,'واتساب','55550003'),(6,'phone_call','55550004'),(7,'booking_form','55550005')]:
               c=copy.deepcopy(b);c.update(id=id,source=source,client_phone=phone,workflow_status='closed');state['cases'].append(c)
           report={'snapchat':{'status':'connected','period':'maximum','spend':79.98,'impressions':35138,'swipes':377,'videoViews':543,'currency':'USD','campaigns':[{'name':'QA campaign','spend':79.98,'impressions':35138,'swipes':377,'videoViews':543,'currency':'USD'}]},'instagram':{'status':'authorization_expired'},'facebook':{'status':'authorization_expired'},'metaAds':{'status':'authorization_expired'},'whatsapp':{'status':'available','received':2}}
           out=pathlib.Path('tests/results/executive');out.mkdir(parents=True,exist_ok=True)
@@ -84,6 +84,14 @@ jobs:
                           expect(page.locator('#haFrom')).to_be_visible()
                           page.locator('#haMoreFilters').click()
                           expect(page.locator('#haFrom')).to_be_hidden()
+                          detail=page.locator('#pawHomePlatformCounts')
+                          expect(detail.locator('summary')).to_be_visible()
+                          assert not detail.evaluate('(el)=>el.open')
+                          detail.locator('summary').click()
+                          for key in ('tiktok','instagram','whatsapp'):
+                              expect(detail.locator(f'[data-platform="{key}"] [data-customer-count]')).to_have_text('1')
+                              expect(detail.locator(f'[data-platform="{key}"] [data-case-count]')).to_have_text('1')
+                          detail.locator('summary').click()
                           page.screenshot(path=str(out/f'{browser_name}-{lang}-{width}-home.png'))
                           page.evaluate("showPage('marketing')")
                           rootloc=page.locator('[data-paw-platform-insights]')

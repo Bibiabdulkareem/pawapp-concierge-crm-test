@@ -539,7 +539,20 @@ function homeFollowupCounts(read){
  const count=id=>{const raw=String(read(id)??'').trim();return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;};
  return {finance:count('fuFinance'),appointments:count('fuAppointments'),missing:count('fuMissing'),intake:count('fuIntake'),urgent:count('kNeedsFollowup')};
 }
-function renderHomeUrgent(){el('pawHomeUrgent')?.remove();}
+function renderFollowupSummary(){
+ const host=el('followups');if(!host||!snapshot||!model)return;
+ const role=window.PAWAPP_AUTH?.access?.role;
+ let card=el('pawFollowupSummary');
+ const oldStats=el('fuAppointments')?.closest('.cards');
+ if(!window.PAWAPP_AUTH?.session||!['admin','operations','accountant'].includes(role)){card?.remove();oldStats?.removeAttribute('data-paw-summary-duplicate');return;}
+ if(!card){card=document.createElement('section');card.id='pawFollowupSummary';card.className='card';card.style.cssText='margin:0 0 16px;min-width:0;padding:clamp(12px,2vw,20px)';const title=host.querySelector('.title');if(title)title.after(card);else host.prepend(card);}
+ const counts=homeFollowupCounts(id=>el(id)?.textContent),today=localDate();
+ const item=(key,a,b,n,color)=>'<button type="button" data-pau="'+key+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:start;padding:12px;min-width:0;border:1px solid #e0e7f0;border-radius:12px;background:'+color+';color:#17345e;cursor:pointer"><span class="hint">'+html(t(a,b))+'</span><b style="font-size:23px">'+(n??'—')+'</b><small>'+html(t('عرض التفاصيل','View details'))+'</small></button>';
+ card.innerHTML='<style>#followups [data-paw-summary-duplicate="true"]{display:none!important}</style><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء الآن','Needs attention now'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><p class="hint" style="margin:6px 0">'+html(t('إجمالي العمليات التي تحتاج متابعة: ','Distinct cases requiring follow-up: '))+'<b>'+(counts.urgent??'—')+'</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+item('finance','الإجراءات المالية المطلوبة','Financial actions required',counts.finance,counts.finance?'#fff0ee':'#f3f6fa')+item('appointments','مواعيد تحتاج متابعة','Appointments requiring follow-up',counts.appointments,'#eff6ff')+item('missing','بيانات مهمة ناقصة','Missing essential information',counts.missing,counts.missing?'#fff2de':'#f3f6fa')+'</div><button type="button" data-pau="intake" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:9px 12px;border:1px solid #e0e7f0;background:#f8fafc;border-radius:10px;color:#526785;cursor:pointer"><span>'+html(t('استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة','Pet information — saved review list'))+'<small style="display:block">'+html(t('ليست من مهام المتابعة العاجلة','Excluded from urgent follow-up tasks'))+'</small></span><b>'+(counts.intake??'—')+'</b></button><p class="hint" style="margin:8px 0 0">'+html(t('قد تظهر العملية في أكثر من فئة؛ الإجمالي يحسب العمليات المختلفة.','A case can appear in more than one category; the total counts distinct cases.'))+'</p>';
+ const destinations={finance:'followupFinanceList',appointments:'followupAppointmentList',missing:'followupMissingList',intake:'followupIntakeDetails'};
+ oldStats?.setAttribute('data-paw-summary-duplicate','true');
+ card.querySelectorAll('[data-pau]').forEach(b=>{b.setAttribute('aria-controls',destinations[b.dataset.pau]);b.onclick=()=>{const key=b.dataset.pau;const node=el(destinations[key]);if(!node)return;if(key==='intake')node.open=true;node.style.scrollMarginTop='120px';node.scrollIntoView({block:'start',behavior:'auto'});};});
+}
 function orderHomeSections(){
  const host=el('dashboard'),reports=el('reports');if(!host)return;
  const legacy=el('legacyDashboardMetrics'),oldGrid=el('kOps')?.closest('.cards');
@@ -867,7 +880,7 @@ function renderFollowups(){
  set('followupNavBadge',pending.size);
  if(el('followupNavBadge'))el('followupNavBadge').style.display=pending.size?'inline-block':'none';
  set('kNeedsFollowup',pending.size);
- try{renderHomeUrgent();orderHomeSections();}catch(e){console.warn('Home follow-up mirror unavailable',e);}
+ try{renderFollowupSummary();orderHomeSections();}catch(e){console.warn('Follow-up summary unavailable',e);}
 }
 function isArchivedHistoricalCaseForTable(c){return String(c.workflow_status)==='closed'&&c.client_paid===true&&/\[BULK_IMPORT:2026:(?:7|8|9):ROW:\d+\]/.test(String(c.notes||''));}
 function renderCases(){

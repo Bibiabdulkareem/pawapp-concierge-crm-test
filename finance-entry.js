@@ -26,7 +26,7 @@
     await script('finance-core.js?v=3.24-'+Date.now());
     await script('accountant-format-hotfix.js?v=20261104-1');
     await script('finance-ui.js?v=3.24-'+Date.now());
-    try{await script('paw-assistant.js?v=20261201-typed-questions');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}
+    try{await script('paw-assistant.js?v=20261203-compact-home');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}
     await script('app.js?v=3.24-'+Date.now());
     const start=Date.now();
     while(typeof window.renderAdminAccess!=='function'||typeof window.downloadTestBackup!=='function'){
@@ -34,7 +34,7 @@
       await new Promise(resolve=>setTimeout(resolve,50));
     }
     try{await script('social-platforms.js?v=20261203-executive');}catch(e){console.warn('Optional platform insights unavailable',e);}
-    try{await script('marketing-ui.js?v=20261203-executive');}catch(e){console.warn('Optional marketing module unavailable',e);}
+    try{await script('marketing-ui.js?v=20261203-compact-home');}catch(e){console.warn('Optional marketing module unavailable',e);}
     await window.loadData();
     await window.PawFinanceInstall();
     await script('customer-phone-lookup.js?v=20261125-i18n3');

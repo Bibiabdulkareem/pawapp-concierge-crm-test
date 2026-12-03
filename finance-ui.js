@@ -1093,7 +1093,16 @@ function epInstall(){
  document.head.appendChild(style);
 }
 let tikTokStatus='loading',tikTokLoading=false,tikTokChecked=false,tikTokStarting=false,tikTokOutcome='';
-const tikTokRequest=action=>window.PAWAPP_AUTH.client.functions.invoke('concierge-tiktok-callback-test',{body:{action}});
+async function tikTokRequest(action){
+ const client=window.PAWAPP_AUTH.client;
+ const invoke=()=>client.functions.invoke('concierge-tiktok-callback-test',{body:{action}});
+ const result=await invoke();
+ if(result.error?.context?.status!==401)return result;
+ const {data,error}=await client.auth.refreshSession();
+ if(error||!data?.session)return {data:{status:'session_required'}};
+ const retry=await invoke();
+ return retry.error?.context?.status===401?{data:{status:'session_required'}}:retry;
+}
 function renderTikTokConnection(tabs,isAdmin){
  let card=el('pawTikTokConnection');
  if(!isAdmin){card?.remove();return;}
@@ -1109,7 +1118,7 @@ function renderTikTokConnection(tabs,isAdmin){
    try{
     const {data,error}=await tikTokRequest('start');
     if(error)throw error;
-    if(data?.status==='credentials_required'){tikTokStatus='credentials_required';return;}
+    if(['credentials_required','session_required'].includes(data?.status)){tikTokStatus=data.status;return;}
     const url=new URL(data?.url);
     if(url.origin!=='https://business-api.tiktok.com'||url.pathname!=='/portal/auth')throw Error('Invalid TikTok authorization URL');
     window.location.assign(url.href);
@@ -1121,6 +1130,7 @@ function renderTikTokConnection(tabs,isAdmin){
   loading:t('جاري فحص إعداد الربط…','Checking connection setup…'),
   ready:t('التطبيق معتمد · جاهز لتفويض حساب الإعلانات على TEST','App approved · ready to authorize the ad account on TEST'),
   credentials_required:t('بانتظار مفتاح التطبيق في أسرار TEST','Waiting for the app secret on TEST'),
+  session_required:t('جلسة الكونسيرج انتهت. اضغطي خروج وسجّلي دخولج مرة ثانية في TEST.','Your Concierge session has expired. Sign out and sign in again to TEST.'),
   authorized:t('تم تفويض حساب الإعلانات · جلب التقارير بانتظار الاختبار','Ad account authorized · reporting still needs verification'),
   unavailable:t('تعذّر فحص حالة الربط. جربي زر الربط مرة ثانية.','Could not check connection status. Try the connect button again.')
  };
@@ -1136,7 +1146,7 @@ function renderTikTokConnection(tabs,isAdmin){
   void (async()=>{
    try{
     const {data,error}=await tikTokRequest('status');
-    tikTokStatus=error||!['ready','authorized','credentials_required'].includes(data?.status)?'unavailable':data.status;
+    tikTokStatus=error||!['ready','authorized','credentials_required','session_required'].includes(data?.status)?'unavailable':data.status;
    }catch{tikTokStatus='unavailable';}
    finally{tikTokChecked=true;tikTokLoading=false;renderTikTokConnection(tabs,epAdmin());}
   })();

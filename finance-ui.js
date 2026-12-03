@@ -323,7 +323,7 @@ function paRender(data,tr){
 // One shared, read-only classification for the executive and marketing views.
 function pawAnalyticsSourceKey(value){
  const raw=String(value||'').trim().toLowerCase().replace(/[\s_-]+/g,'');
- const aliases={tiktok:'tiktok',instagram:'instagram',facebook:'facebook',snapchat:'snapchat',youtube:'youtube',whatsapp:'whatsapp',whatsappquick:'whatsapp',phonecall:'phone','استشارههاتفيه':'phone','استشارةهاتفية':'phone',manualtest:'manual',manual:'manual',historicalexcel:'excel',referral:'referral',existingcustomer:'existing',google:'google',googleads:'google',bookingform:'form',bookingformtest:'form',petinfo:'form',petinformationform:'form',template:'form'};
+ const aliases={tiktok:'tiktok',instagram:'instagram',facebook:'facebook',snapchat:'snapchat',youtube:'youtube',whatsapp:'whatsapp',whatsappquick:'whatsapp',phonecall:'phone','استشارههاتفيه':'phone','استشارةهاتفية':'phone',manualtest:'manual',manual:'manual',historicalexcel:'excel',referral:'referral',existingcustomer:'existing',google:'google',googleads:'google',bookingform:'form',bookingformtest:'form',petinfo:'form',petinformationform:'form',template:'form','واتساب':'whatsapp','واتسآب':'whatsapp','انستقرام':'instagram','إنستغرام':'instagram','إنستقرام':'instagram','فيسبوك':'facebook','سنابشات':'snapchat','تيكتوك':'tiktok','يوتيوب':'youtube','توصية':'referral'};
  return Object.prototype.hasOwnProperty.call(aliases,raw)?aliases[raw]:'unknown';
 }
 function pawAnalyticsSourceGroup(key){
@@ -369,7 +369,7 @@ function renderHomeAnalytics(){
  if(period!=='custom'){el('haTo').value=period==='all'?'':now;el('haFrom').value=period==='all'?'':period==='today'?now:period==='week'?prior.toISOString().slice(0,10):period==='year'?now.slice(0,4)+'-01-01':now.slice(0,7)+'-01';}
  if(period==='custom'){panel.querySelector('.ha-controls').dataset.advanced='true';el('haMoreFilters').setAttribute('aria-expanded','true');set('haMoreFilters',tr('إخفاء الفلاتر','Hide filters'));}
  const from=el('haFrom').value,to=el('haTo').value,selected=el('haProvider').value;
- if(from&&to&&from>to){set('haResults',tr('تاريخ البداية بعد النهاية','Start date is after end date'));set('pawHomeSources',tr('تاريخ البداية بعد النهاية','Start date is after end date'));set('pawHomeRankings',tr('تاريخ البداية بعد النهاية','Start date is after end date'));return;}
+ if(from&&to&&from>to){set('haResults',tr('تاريخ البداية بعد النهاية','Start date is after end date'));set('pawHomeSources',tr('تاريخ البداية بعد النهاية','Start date is after end date'));set('pawHomeRankings',tr('تاريخ البداية بعد النهاية','Start date is after end date'));const platformPanel=el('pawHomePlatformCounts');if(platformPanel){platformPanel.replaceChildren();const summary=document.createElement('summary');summary.textContent=tr('تاريخ البداية بعد النهاية','Start date is after end date');platformPanel.append(summary);platformPanel.open=false;}return;}
  const eligible=model.lines.filter(l=>!l.cancelled&&(!selected||l.providerId===selected));
  const serviceKey=l=>String(l.service||'').trim().toLowerCase();
  const serviceNames=new Map();for(const l of eligible){if(serviceKey(l)&&!serviceNames.has(serviceKey(l)))serviceNames.set(serviceKey(l),String(l.service).trim());}
@@ -420,13 +420,14 @@ function renderHomeAnalytics(){
  const palette={social:'#7963A6',whatsapp:'#2AA76A',phone:'#E5A46B',internal:'#AAB5C5',form:'#3478DB',google:'#428F80',referral:'#B78A60',existing:'#7ACDC8',unknown:'#64748B'};
  const caseIndex=new Map((snapshot?.cases||[]).map(c=>[String(c.id),c]));
  const analyticsPhone=l=>F.validPhone(l.phone);
- const sourceGroups=new Map(),allCases=new Set(),knownPhones=new Set();
+ const sourceGroups=new Map(),platformGroups=new Map(),allCases=new Set(),knownPhones=new Set();
  for(const l of rows){
   const id=String(l.caseId),record=caseIndex.get(id);
-  const key=pawAnalyticsSourceGroup(pawAnalyticsSourceKey(record?.source??l.raw?.source));
+  const platformKey=pawAnalyticsSourceKey(record?.source??l.raw?.source),key=pawAnalyticsSourceGroup(platformKey);
   if(!sourceGroups.has(key))sourceGroups.set(key,{key,label:tr(...(sourceLabels[key]||sourceLabels.unknown)),lines:[],cases:new Set(),phones:new Set()});
   const g=sourceGroups.get(key);g.lines.push(l);g.cases.add(id);allCases.add(id);
   const phone=analyticsPhone(l);if(phone){g.phones.add(phone);knownPhones.add(phone);}
+  if(['instagram','facebook','snapchat','tiktok','youtube','whatsapp','google'].includes(platformKey)){if(!platformGroups.has(platformKey))platformGroups.set(platformKey,{cases:new Set(),phones:new Set()});const pg=platformGroups.get(platformKey);pg.cases.add(id);if(phone)pg.phones.add(phone);}
  }
  const sources=[...sourceGroups.values()].sort((a,b)=>b.cases.size-a.cases.size);
  let pos=0;const slices=sources.map(g=>{const a=pos;pos+=100*g.cases.size/(allCases.size||1);return (palette[g.key]||'#64748B')+' '+a+'% '+pos+'%';});
@@ -435,6 +436,11 @@ function renderHomeAnalytics(){
  const sourceHtml='<div class="ha-source-layout"><div class="ha-donut" role="img" aria-label="'+html(tr('توزيع مصادر العمليات المسجلة','Recorded case source distribution'))+'" style="background:'+gradient+'"><div><b>'+allCases.size+'</b><small>'+html(tr('عملية','Cases'))+'</small></div></div><div class="ha-legend">'+displayed.map(g=>'<div><i style="background:'+palette[g.key]+'"></i><span>'+html(g.label)+'</span><b>'+g.cases.size+' · '+(100*g.cases.size/(allCases.size||1)).toFixed(1)+'%</b></div>').join('')+'</div></div>';
  let sourcePanel=el('pawHomeSources');if(!sourcePanel){sourcePanel=document.createElement('section');sourcePanel.id='pawHomeSources';sourcePanel.className='card exec-section';sourcePanel.style.cssText='margin:12px 0;min-width:0;padding:clamp(12px,2vw,24px)';host.appendChild(sourcePanel);}
  sourcePanel.dir=panel.dir;sourcePanel.innerHTML='<h2 style="margin:0;font-size:20px">'+html(tr('مصادر الطلبات','Order sources'))+'</h2><p class="hint">'+html(tr('حسب المصدر المسجل والفترة المختارة. Excel يشمل الاستيراد القديم دون مصدر أصلي معروف؛ الإدخال الداخلي مسجل كإدخال. ليس إسناداً للإعلانات.','Recorded source and selected period. Excel includes legacy imports without a known original source; manual entry is recorded as entry. Not ad attribution.'))+'</p>'+sourceHtml;
+ let platformPanel=el('pawHomePlatformCounts');
+ if(!platformPanel){platformPanel=document.createElement('details');platformPanel.id='pawHomePlatformCounts';platformPanel.className='card exec-disclosure';host.appendChild(platformPanel);}
+ platformPanel.dir=panel.dir;
+ const brandColors=[['snapchat','Snapchat','#EAC526'],['instagram','Instagram','#EA6857'],['facebook','Facebook','#3478DB'],['tiktok','TikTok','#7963A6'],['whatsapp','WhatsApp','#2AA76A'],['youtube','YouTube','#E53935'],['google','Google','#428F80']];
+ platformPanel.innerHTML='<summary>'+html(tr('العملاء والطلبات حسب المنصة','Customers & cases by platform'))+'</summary><p class="hint">'+html(tr('حسب مصدر الطلب المسجل ورقم الهاتف والفترة المختارة؛ قد يظهر العميل في عدة منصات. هذه ليست تحويلات إعلانية مثبتة.','Recorded source, phone and selected period; customers may appear on multiple platforms. Not verified paid-ad conversions.'))+'</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px">'+brandColors.map(([key,label,c])=>{const g=platformGroups.get(key);return '<div data-platform="'+key+'" style="padding:12px;min-width:0;background:#f7f9fc;border:1px solid #e3e9f0;border-inline-start:5px solid '+c+';border-radius:10px"><b>'+html(label)+'</b><div style="margin-top:6px"><strong data-customer-count>'+ (g?.phones.size??0)+'</strong> '+html(tr('عملاء حسب الهاتف','customers by phone'))+'</div><div><strong data-case-count>'+(g?.cases.size??0)+'</strong> '+html(tr('طلبات','cases'))+'</div></div>';}).join('')+'</div>';
  const completed=[...allCases].filter(id=>['appointment_completed','payment_completed','closed'].includes(caseIndex.get(id)?.workflow_status)).length;
  const customer=srAllowed()?caBuild(snapshot?.cases||[],allCases,from,to,F.validPhone):null;
  const countKpi=(a,b,n,tone='total')=>'<div class="ha-kpi" data-tone="'+tone+'"><span class="hint">'+html(tr(a,b))+'</span><b>'+html(n)+'</b></div>';
@@ -534,7 +540,7 @@ function orderHomeSections(){
  for(const node of [oldGrid,el('pawCustomerCountAudit'),el('financeDashboardCards'),el('financeStatus'),el('pawSettlementsDashboard'),el('pawDashboardStats'),el('pawIssueBreakdown')]){
   if(node&&node!==detail&&node.parentElement!==detail)detail.append(node);
  }
- const order=['pawHomeAnalytics','pawHomeSources','pawMonthlyTarget','pawMarketingShortcut','pawHomeRankings','pawHomeEmployees','pawHomeUrgent','pawHomeDetails'];
+ const order=['pawHomeAnalytics','pawHomeSources','pawMonthlyTarget','pawMarketingShortcut','pawHomePlatformCounts','pawHomeRankings','pawHomeEmployees','pawHomeUrgent','pawHomeDetails'];
  for(const id of order){const node=el(id);if(node?.parentElement===host)host.append(node);}
 }
 

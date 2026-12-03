@@ -218,7 +218,7 @@
     if(!rows.length)add(chartCard,'p',t('لا توجد بيانات مؤكدة لهذا المؤشر والفترة.','No verified data for this metric and period.'),'hint');
     else add(chartCard,'p',t('الدائرة توزع البيانات المتاحة فقط، ولا تفترض أن المنصات غير المتصلة تساوي صفرًا. وقد تختلف بداية السجل التاريخي بين الحسابات.','The chart shows available data only; unavailable platforms are not treated as zero. Historical coverage may differ across accounts.'),'hint');
 
-    const compare=card(root,t('مقارنة المنصات الإعلانية','Advertising platform comparison'));
+    const compare=disclosure(root,'account-comparison',t('إجماليات الحسابات وتفاصيل تكلفة الإعلان','Account totals & advertising cost details'));
     const comparison=add(compare,'div','','pm-compact-list');
     for(const key of ['snapchat','metaAds']) {
       const report=key==='snapchat'?snap:meta;
@@ -297,8 +297,9 @@
         metric(adGrid,key==='snapchat'?t('تكلفة السحب','Cost per swipe'):t('تكلفة النقرة','Cost per click'),cash(e.cpc,report?.currency));
         metric(adGrid,t('تكلفة ألف ظهور','CPM'),cash(e.cpm,report?.currency));
         // No install count may be inferred from impressions, swipes, clicks or CRM sources.
-        metric(adGrid,t('تنزيلات التطبيق المنسوبة','Attributed app installs'),'—',t('التتبع غير مؤكد','Tracking unverified'));
-        metric(adGrid,t('تكلفة التنزيل','Cost per install'),'—');
+        const installs=report?.appInstallTrackingVerified===true&&valid(report.appInstalls)?report.appInstalls:null;
+        metric(adGrid,t('تنزيلات التطبيق المنسوبة','Attributed app installs'),number(installs),installs===null?t('التتبع غير مؤكد','Tracking unverified'):t('حسب تقرير المنصة','Provider-reported'));
+        metric(adGrid,t('تكلفة التنزيل','Cost per install'),cash(installs>0&&valid(report?.spend)?report.spend/installs:null,report?.currency));
         metric(adGrid,t('عملاء من إعلانات مثبتة','Verified ad-acquired customers'),'—');
         metric(adGrid,t('تكلفة اكتساب العميل','Cost per acquired customer'),'—');
         metric(adGrid,t('عائد الحملات','Ad return (ROAS)'),'—');
@@ -306,7 +307,8 @@
       }else add(node,'p',t('واتساب قناة تواصل؛ إحصائيات الرسائل في حالة الربط أدناه.','WhatsApp is a contact channel; message statistics are in connection details below.'),'hint');
     }
     add(acquisition,'p',t('قد يظهر نفس العميل في أكثر من منصة. لا نجمع العملاء الفريدين عبر المنصات، ولا نحسب تكلفة اكتساب العميل أو العائد من مصدر مسجل وحده.','A customer may appear on more than one platform. Do not sum unique customers across channels or calculate ad acquisition cost or return from a recorded source alone.'),'hint');
-    const status=card(root,t('المنصات وحالة الربط','Platforms and connection status'));
+    root.append(compare);
+    const status=disclosure(root,'connection-status',t('حالة الربط وإحصائيات الحسابات','Connection status & account insights'));
     const list=add(status,'div','','pm-compact-list');
     for(const [key,ar,en,c,arStatus,enStatus,arDetail,enDetail] of platforms) {
       const p=data?.[key];

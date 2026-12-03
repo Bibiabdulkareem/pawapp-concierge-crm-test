@@ -19,6 +19,7 @@
   let chartMetric = 'spend';
   let chartCurrency = '';
   const expanded = new Set();
+  let crmInputs=null, crmFrom='', crmTo='';
 
   function add(parent, tag, text, className) {
     const element = document.createElement(tag);
@@ -252,6 +253,59 @@
     }
     add(compare,'p',t('تكلفة الظهور والنقر ليست ربحًا. لا نحسب عائد الحملة قبل ربط الحجوزات بالإعلان.','Impression and click costs are not profit. Ad returns require verified booking attribution.'),'hint');
 
+    const acquisition=card(root,t('العملاء والتحويلات حسب المنصة','Customers & conversions by platform'),t('مصدر العملاء من سجلات الكونسيرج، وبيانات الإعلان من المنصة. الفترتان مستقلتان؛ لا تُعتبر الحالات المسجلة تحويلات إعلانية مثبتة.','Customer source is from Concierge records; ad metrics are from the provider. Date filters are independent; recorded cases are not verified ad conversions.'));
+    const dateFields=add(acquisition,'div','','pm-acquisition-dates');
+    for(const [label,value,update] of [[t('من تاريخ الخدمة','Service date from'),crmFrom,v=>{crmFrom=v;}],[t('إلى تاريخ الخدمة','Service date through'),crmTo,v=>{crmTo=v;}]]) {
+      const field=add(dateFields,'label',label,'hint'), input=add(field,'input');input.type='date';input.value=value;
+      input.addEventListener('change',()=>{update(input.value);render(root);});
+    }
+    const resetDates=add(acquisition,'button',t('كل فترات العملاء','All customer dates'),'btn soft');resetDates.type='button';
+    resetDates.addEventListener('click',()=>{crmFrom='';crmTo='';render(root);});
+    const crmReady=crmInputs&&typeof crmInputs.summarize==='function'&&typeof crmInputs.normalize==='function'&&Array.isArray(crmInputs.cases)&&Array.isArray(crmInputs.lines)&&!(crmFrom&&crmTo&&crmFrom>crmTo);
+    const crmStats=crmReady?crmInputs.summarize(crmInputs.cases,crmInputs.lines,crmInputs.normalize,{from:crmFrom,to:crmTo}):null;
+    if(crmFrom&&crmTo&&crmFrom>crmTo)add(acquisition,'p',t('تاريخ البداية بعد النهاية.','Start date is after end date.'),'hint');
+    const crmGroups=new Map((crmStats?.groups||[]).map(g=>[g.key,g]));
+    const acquisitionList=add(acquisition,'div','','pm-compact-list');
+    const aggregatePlacement=key=>{
+      if(!meta||!Array.isArray(meta.placements)||!meta.placements.length)return null;
+      const rows=meta.placements.filter(p=>placementName(p.platform)===key);
+      if(!rows.length)return null;
+      const currency=rows[0].currency;
+      const total=k=>rows.every(r=>valid(r[k]))?rows.reduce((a,r)=>a+r[k],0):null;
+      return {currency,spend:currency&&rows.every(r=>r.currency===currency)?total('spend'):null,impressions:total('impressions'),clicks:total('clicks'),videoViews:total('videoViews')};
+    };
+    for(const key of ['snapchat','instagram','facebook','tiktok','whatsapp','youtube','googleAds']){
+      const group=crmGroups.get(key==='googleAds'?'google':key);
+      const distinct=crmReady?(group?.phones.size??0):null,cases=crmReady?(group?.cases??0):null,completed=crmReady?(group?.completed??0):null;
+      const report=key==='snapchat'?snapSummary:['instagram','facebook'].includes(key)?aggregatePlacement(key):null;
+      const node=disclosure(acquisitionList,'acquisition-'+key,name(key),'pm-platform');node.style.setProperty('--pm-color',color(key));
+      add(node.querySelector('summary'),'small',t('عملاء مسجلون','Recorded customers')+' · '+number(distinct)+' | '+t('عمليات','Cases')+' · '+number(cases),'hint');
+      const grid=add(node,'div','','pm-platform-kpis');
+      metric(grid,t('أرقام عملاء مختلفة','Distinct customer phones'),number(distinct));
+      metric(grid,t('عمليات مكتملة','Completed cases'),number(completed));
+      metric(grid,t('عمولات PawApp المسجلة','Recorded PawApp fees'),crmReady&&window.PawFinanceCore?.format?window.PawFinanceCore.format(group?.fee??0n)+' '+t('د.ك','DK'):'—');
+      metric(grid,t('عمولات محصلة','Collected fees'),crmReady&&window.PawFinanceCore?.format?window.PawFinanceCore.format(group?.collected??0n)+' '+t('د.ك','DK'):'—');
+      if(key==='googleAds')add(node,'p',t('مصدر Google المسجل لا يثبت أن العميل جاء من Google Ads.','Recorded Google source does not prove Google Ads attribution.'),'hint');
+      if(key!=='whatsapp'){
+        const adGrid=add(node,'div','','pm-platform-kpis');
+        const action=key==='snapchat'?report?.swipes:report?.clicks;
+        const e=efficiency(report?.spend,report?.impressions,action);
+        metric(adGrid,t('إنفاق الحملات','Ad spend'),cash(report?.spend,report?.currency));
+        metric(adGrid,t('مرات الظهور','Impressions'),number(report?.impressions));
+        metric(adGrid,key==='snapchat'?t('السحب للأعلى','Swipes'):t('النقرات','Clicks'),number(action));
+        metric(adGrid,t('مشاهدات الفيديو','Video views'),number(report?.videoViews));
+        metric(adGrid,key==='snapchat'?t('تكلفة السحب','Cost per swipe'):t('تكلفة النقرة','Cost per click'),cash(e.cpc,report?.currency));
+        metric(adGrid,t('تكلفة ألف ظهور','CPM'),cash(e.cpm,report?.currency));
+        // No install count may be inferred from impressions, swipes, clicks or CRM sources.
+        metric(adGrid,t('تنزيلات التطبيق المنسوبة','Attributed app installs'),'—',t('التتبع غير مؤكد','Tracking unverified'));
+        metric(adGrid,t('تكلفة التنزيل','Cost per install'),'—');
+        metric(adGrid,t('عملاء من إعلانات مثبتة','Verified ad-acquired customers'),'—');
+        metric(adGrid,t('تكلفة اكتساب العميل','Cost per acquired customer'),'—');
+        metric(adGrid,t('عائد الحملات','Ad return (ROAS)'),'—');
+        if(!report)add(node,'p',t('بيانات الإعلان لهذه المنصة غير متاحة حالياً.','Ad data is currently unavailable for this platform.'),'hint');
+      }else add(node,'p',t('واتساب قناة تواصل؛ إحصائيات الرسائل في حالة الربط أدناه.','WhatsApp is a contact channel; message statistics are in connection details below.'),'hint');
+    }
+    add(acquisition,'p',t('قد يظهر نفس العميل في أكثر من منصة. لا نجمع العملاء الفريدين عبر المنصات، ولا نحسب تكلفة اكتساب العميل أو العائد من مصدر مسجل وحده.','A customer may appear on more than one platform. Do not sum unique customers across channels or calculate ad acquisition cost or return from a recorded source alone.'),'hint');
     const status=card(root,t('المنصات وحالة الربط','Platforms and connection status'));
     const list=add(status,'div','','pm-compact-list');
     for(const [key,ar,en,c,arStatus,enStatus,arDetail,enDetail] of platforms) {
@@ -324,7 +378,8 @@
     }
   }
 
-  window.PawPlatformInsights = function(parent) {
+  window.PawPlatformInsights = function(parent, inputs) {
+    crmInputs=inputs||null;
     if (window.PAWAPP_AUTH?.access?.role !== 'admin') return;
     const root = add(parent, 'section', '', 'card pm-card');
     root.setAttribute('data-paw-platform-insights', '');

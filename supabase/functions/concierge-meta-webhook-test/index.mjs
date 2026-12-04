@@ -47,6 +47,7 @@ async function hasValidSignature(body, signature, secret) {
 function collectEvents(payload, accountId, phoneId) {
   const referrals = new Map();
   const metrics = new Map();
+  const messages = new Map();
   const validMessageId = id => typeof id === "string" && /^wamid\.[A-Za-z0-9_+/=-]{1,249}$/.test(id);
   function addMetric(id, type) {
     const hash = createHash("sha256").update(id).digest("hex");
@@ -54,7 +55,7 @@ function collectEvents(payload, accountId, phoneId) {
   }
 
   if (payload?.object !== "whatsapp_business_account" || !Array.isArray(payload.entry)) {
-    return { referrals: [], metrics: [] };
+    return { referrals: [], metrics: [], messages: [] };
   }
   for (const entry of payload.entry) {
     if (entry?.id !== accountId || !Array.isArray(entry.changes)) continue;
@@ -64,6 +65,29 @@ function collectEvents(payload, accountId, phoneId) {
       for (const message of Array.isArray(value.messages) ? value.messages : []) {
         if (!validMessageId(message?.id)) continue;
         addMetric(message.id, "received");
+        // Only signed, account- and phone-matched incoming messages reach here.
+        const sender = typeof message.from === "string" && /^[0-9]{8,15}$/.test(message.from)
+          ? (message.from.length === 8 ? "965" + message.from : message.from) : null;
+        if (sender && !messages.has(message.id)) {
+          const contact = (Array.isArray(value.contacts) ? value.contacts : [])
+            .find(c => c?.wa_id === message.from);
+          const type = typeof message.type === "string" && /^[a-z_]{1,32}$/.test(message.type)
+            ? message.type : "unknown";
+          const messageText = type === "text" && typeof message.text?.body === "string"
+            ? message.text.body.slice(0, 4096) : null;
+          const seconds = typeof message.timestamp === "string" && /^[0-9]{1,12}$/.test(message.timestamp)
+            ? Number(message.timestamp) : NaN;
+          const time = Number.isFinite(seconds) && seconds >= 946684800 && seconds <= Date.now()/1000 + 86400
+            ? new Date(seconds * 1000).toISOString() : new Date().toISOString();
+          messages.set(message.id, {
+            message_id: message.id,
+            phone: sender,
+            contact_name: typeof contact?.profile?.name === "string" ? contact.profile.name.slice(0, 160) : null,
+            message_type: type,
+            message_text: messageText,
+            received_at: time,
+          });
+        }
         const source = message?.referral;
         if (source?.source_type !== "ad" || typeof source.source_id !== "string" ||
             !/^[0-9]{1,32}$/.test(source.source_id)) continue;
@@ -79,7 +103,7 @@ function collectEvents(payload, accountId, phoneId) {
       }
     }
   }
-  return { referrals: [...referrals.values()], metrics: [...metrics.values()] };
+  return { referrals: [...referrals.values()], metrics: [...metrics.values()], messages: [...messages.values()] };
 }
 
 export function createHandler(env, requestFetch = fetch) {
@@ -118,8 +142,9 @@ export function createHandler(env, requestFetch = fetch) {
     } catch {
       return new Response(null, { status: 400 });
     }
-    const { referrals, metrics } = collectEvents(payload, accountId, phoneId);
+    const { referrals, metrics, messages } = collectEvents(payload, accountId, phoneId);
     for (const [path, rows] of [
+      ["test_whatsapp_events?on_conflict=message_id", messages],
       ["test_meta_whatsapp_referrals?on_conflict=message_id", referrals],
       ["test_meta_whatsapp_metric_events?on_conflict=message_hash,event_type", metrics],
     ]) {

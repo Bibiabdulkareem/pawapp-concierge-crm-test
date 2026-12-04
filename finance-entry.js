@@ -34,7 +34,8 @@
       await new Promise(resolve=>setTimeout(resolve,50));
     }
     try{await script('social-platforms.js?v=20261203-executive');}catch(e){console.warn('Optional platform insights unavailable',e);}
-    try{await script('marketing-ui.js?v=20261203-compact-home');}catch(e){console.warn('Optional marketing module unavailable',e);}
+    try{await script('whatsapp-inbox.js?v=20261204-1');}catch(e){console.warn('Optional inbox module unavailable',e);}
+    try{await script('marketing-ui.js?v=20261204-whatsapp-inbox');}catch(e){console.warn('Optional marketing module unavailable',e);}
     await window.loadData();
     await window.PawFinanceInstall();
     await script('customer-phone-lookup.js?v=20261125-i18n3');

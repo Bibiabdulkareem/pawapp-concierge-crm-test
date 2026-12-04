@@ -81,6 +81,16 @@ function render(){
  const socialTab=btn(tabs,tr('السوشال ميديا','Social media'),()=>{tab='social';render()},tab==='social');socialTab.setAttribute('aria-pressed',String(tab==='social'));
  const sourceTab=btn(tabs,tr('مصادر الطلبات','Order sources'),()=>{tab='sources';render()},tab==='sources');sourceTab.setAttribute('aria-pressed',String(tab==='sources'));
  if(tab==='social'){platforms(body);return;}
+ if(tab==='inbox'&&window.PawWhatsAppInbox){
+  const box=section(body,tr('سجل محادثات واتساب','WhatsApp conversation history'));
+  window.PawWhatsAppInbox.mount(box,{cases:data.cases||[],normalize:F.validPhone,t:tr,client:window.PAWAPP_AUTH?.client,canRead:()=>window.PAWAPP_AUTH?.access?.role==='admin',openCase:id=>window.crmJumpToCase(id),initialSearch:inboxSearch,onSearch:v=>{inboxSearch=v;}});
+  const oldRows=(data.cases||[]).filter(c=>String(c.whatsapp_last_message||'').trim());
+  if(oldRows.length&&window.PAWAPP_AUTH?.access?.role==='admin'){
+   const legacy=el('details',undefined,'pm-card',body);el('summary',tr('آخر رسائل قديمة محفوظة في العمليات','Legacy case message previews'),'',legacy);
+   for(const c of oldRows.slice(0,100)){const n=el('article',undefined,'pm-message',legacy);el('b',c.client_name||tr('بدون اسم','Unnamed'),'',n);el('p',c.whatsapp_last_message,'',n);btn(n,tr('فتح العملية','Open case'),()=>window.crmJumpToCase(c.id));}
+  }
+  return;
+ }
  if(tab==='inbox'){
   const box=section(body,tr('آخر رسائل الواتساب المحفوظة','Saved WhatsApp message history'),tr('يعرض آخر رسالة محفوظة في سجل العملية فقط، وليس صندوق محادثات متصلاً أو سجلاً كاملاً. لا يمكن إرسال أو الرد قبل توصيل المنصة.','Shows the last saved message on a case only, not a connected inbox or full conversation history. Sending and replying are not enabled.'));
   const field=el('input',undefined,'pm-search',box);field.type='search';field.placeholder=tr('بحث بالاسم أو الرقم أو العملية','Search name, phone or case');field.value=inboxSearch;

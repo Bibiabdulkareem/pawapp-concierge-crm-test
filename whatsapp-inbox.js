@@ -41,6 +41,9 @@ function mount(container,opts){
   if(loading||!container.isConnected||!canRead()||!client)return;
   if(reset){rows=[];offset=0;hasMore=false;}error=false;loading=true;draw();
   try{
+   const access=await client.rpc('is_test_admin');
+   if(!container.isConnected||!canRead())return;
+   if(access.error||access.data!==true)throw Error('Admin MFA required');
    const result=await client.from('test_whatsapp_events').select('message_id,case_id,phone,contact_name,message_type,message_text,received_at').order('received_at',{ascending:false}).order('message_id',{ascending:false}).range(offset,offset+PAGE);
    if(!container.isConnected||!canRead())return;
    if(result.error||!Array.isArray(result.data))throw Error('History unavailable');

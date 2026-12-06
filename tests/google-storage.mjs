@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {createStore} from '../supabase/functions/concierge-google-callback-test/storage.mjs';
+const project='https://fccvnotgsmxirhztveai.supabase.co';
+const uid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',sid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const claims=btoa(JSON.stringify({sub:uid,session_id:sid})).replace(/=+$/,'');
+const jwt='fixture.'+claims+'.fixture';
+const env=k=>({SUPABASE_URL:project,SUPABASE_ANON_KEY:'fixture-anon',SUPABASE_SERVICE_ROLE_KEY:'fixture-service'}[k]);
+let calls=[];
+const fetcher=async(url,options)=>{
+ const name=url.split('/').pop(),headers=new Headers(options.headers),b=JSON.parse(options.body);
+ calls.push({name,b,auth:headers.get('authorization')});
+ if(name==='is_test_admin'){assert.equal(headers.get('authorization'),'Bearer '+jwt);assert.equal(headers.get('apikey'),'fixture-anon');return Response.json(true);}
+ assert.equal(headers.get('authorization'),'Bearer fixture-service');
+ if(name==='test_google_oauth_admin_active')return Response.json(true);
+ if(name==='test_google_oauth_consume')return Response.json([{platform:'youtube',verifier:'b'.repeat(64),admin_user_id:uid,admin_session_id:sid,expires_at:'2026-12-07T00:00:00Z'}]);
+ if(name==='test_google_connection_get')return Response.json([{credentials:JSON.stringify({refreshToken:'fixture-refresh',scopes:['scope'],connectedAt:'2026-12-06T00:00:00Z'})}]);
+ return new Response(null,{status:204});
+};
+const store=createStore(env,fetcher);
+assert.equal(await store.admin('Bearer '+jwt),uid+':'+sid);
+assert.equal(await store.activeAdmin(uid+':'+sid),true);
+await store.putState({state:'a'.repeat(64),verifier:'b'.repeat(64),adminId:uid+':'+sid,platform:'youtube',expiresAt:'2026-12-07T00:00:00Z'});
+const begin=calls.find(c=>c.name==='test_google_oauth_begin');assert.equal(begin.b.p_state_hash.length,64);assert.notEqual(begin.b.p_state_hash,'a'.repeat(64));assert.equal(begin.b.p_user_id,uid);
+const row=await store.consumeState('a'.repeat(64));assert.equal(row.adminId,uid+':'+sid);assert.equal(row.platform,'youtube');
+await store.saveConnection('youtube',{refreshToken:'fixture-refresh',scopes:['scope'],connectedAt:'2026-12-06T00:00:00Z'});
+assert.equal((await store.getConnection('youtube')).refreshToken,'fixture-refresh');
+assert.equal(await store.admin('Bearer malformed'),null);
+assert.throws(()=>createStore(k=>k==='SUPABASE_URL'?'https://wrong.example':env(k),fetcher),/TEST boundary/);
+const fail=createStore(env,async()=>new Response('fixture-secret',{status:500}));
+await assert.rejects(()=>fail.getConnection('youtube'),e=>e.message==='Google storage HTTP 500');
+console.log('PASS storage adapter: server-only RPC, verified admin JWT, hashed state, exact TEST project and sanitized errors');

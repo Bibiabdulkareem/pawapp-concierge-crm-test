@@ -1,0 +1,14 @@
+name: TEST TikTok diagnostics
+on:
+  push:
+    branches: ["test/tiktok-diagnostics-20261206"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check supabase/functions/concierge-tiktok-callback-test/index.mjs
+      - run: node tests/tiktok-diagnostics.mjs

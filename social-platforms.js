@@ -15,6 +15,33 @@
   let results;
   let fetching = false;
   let failed = false;
+  let lastCheckAt = null, tiktokState = null, checkTimerStarted = false;
+  const lastSuccess = new Map();
+  const AUTO_CHECK_MS = 15 * 60 * 1000;
+  function connectionState(key,p,fetching,failed,checked){
+  if(fetching)return 'checking';
+  if(key==='youtube'||key==='googleAds')return 'pending_setup';
+  if(key==='tiktok'){
+    if(p?.status==='authorized')return 'authorized_unverified';
+    if(p?.status==='ready')return 'pending_authorization';
+    if(p?.status==='credentials_required')return 'credentials_required';
+    return checked?'unavailable':'not_checked';
+  }
+  if(failed)return 'unavailable';
+  if(p?.status==='connected')return 'connected';
+  if(key==='whatsapp'&&p?.status==='available')return p.received>0&&p.lastEventAt?'webhook_received':'metrics_available';
+  if(p?.status==='authorization_expired')return p?.diagnostic?.apiSubcode===463?'expired':'authorization_invalid';
+  if(p?.status==='credentials_required')return 'credentials_required';
+  if(p?.status==='authorization_required')return 'pending_authorization';
+  if(p?.status==='unavailable'&&p?.phase==='refresh')return 'refresh_failed';
+  if(p?.status==='unavailable'||checked)return 'unavailable';
+  return 'not_checked';
+}
+  const needsAttention = state => ['expired','authorization_invalid','credentials_required','pending_authorization','refresh_failed','unavailable'].includes(state);
+  if (typeof module === 'object' && module.exports && typeof window === 'undefined') {
+    module.exports = { connectionState, needsAttention };
+    return;
+  }
   let adPeriod = 'maximum';
   let chartMetric = 'spend';
   let chartCurrency = '';
@@ -138,17 +165,27 @@
         values.forEach((value,index)=>{const td=add(row,'td',String(value??'—'));td.dataset.label=headers[index];});
       }
     }
+    const health = key => connectionState(key,key==='tiktok'?tiktokState:data?.[key],fetching,failed,!!lastCheckAt);
+    const healthLabels = {
+      checking:['جاري الفحص…','Checking…'],
+      connected:['متصل · بيانات فعلية','Connected · verified data'],
+      webhook_received:['تم استقبال رسائل الاختبار','Test messages received'],
+      metrics_available:['العدادات متاحة · الاستقبال غير مؤكد','Metrics available · receipt unverified'],
+      expired:['انتهت صلاحية المفتاح','Access token expired'],
+      authorization_invalid:['التفويض غير صالح · يحتاج مراجعة','Authorization invalid · review required'],
+      credentials_required:['إعدادات التفويض مطلوبة','Credentials required'],
+      pending_authorization:['التفويض غير مكتمل','Authorization pending'],
+      authorized_unverified:['التفويض محفوظ · البيانات غير مؤكدة','Authorization saved · data unverified'],
+      pending_setup:['بانتظار إعداد الربط','Setup pending'],
+      refresh_failed:['تعذر تجديد الاتصال','Connection refresh failed'],
+      unavailable:['تعذر التحقق من الاتصال','Connection could not be verified'],
+      not_checked:['لم يُفحص بعد','Not checked yet'],
+    };
     function sourceStatus(key) {
-      const p=data?.[key];
-      if(fetching)return t('جاري التحديث…','Refreshing…');
-      if(p?.status==='connected')return t('متصل · بيانات فعلية','Connected · live data');
-      if(key==='whatsapp'&&p?.status==='available')return t('رقم الاختبار','Test number');
-      if(p?.status==='authorization_expired')return t('التفويض يحتاج مراجعة','Authorization needs review');
-      if(p?.status==='authorization_required'||p?.status==='credentials_required')return t('التفويض مطلوب','Authorization required');
-      const configured=platforms.find(x=>x[0]===key);
-      if(configured?.[4])return t(configured[4],configured[5]);
-      return t('البيانات غير متاحة','Data unavailable');
+      const label=healthLabels[health(key)]||healthLabels.not_checked;
+      return t(label[0],label[1]);
     }
+    const issueKeys=platforms.map(([key])=>key).filter(key=>needsAttention(health(key)));
 
     root.replaceChildren();
     const top=add(root,'div','','section');
@@ -156,6 +193,14 @@
     const refresh=add(top,'button',fetching?t('جاري التحديث…','Refreshing…'):t('تحديث الإحصائيات','Refresh insights'),'btn soft');
     refresh.type='button';refresh.disabled=fetching;refresh.addEventListener('click',refreshMetrics);
     if(failed){const error=add(root,'p',t('تعذّر تحديث الإحصائيات. لا نعرض بيانات قديمة على أنها حديثة.','Refresh failed. Old data is not shown as live.'),'hint');error.setAttribute('role','status');}
+    if(!fetching&&lastCheckAt){
+      const line=add(top,'p',t('آخر فحص: ','Last check: ')+timestamp(lastCheckAt)+(issueKeys.length?' · '+number(issueKeys.length)+' '+t('اتصالات تحتاج مراجعة','connections need attention'):' · '+t('لا توجد أخطاء اتصال ظاهرة','No reported connection errors')),'hint');
+      line.setAttribute('role','status');
+      if(issueKeys.length){
+        const see=add(top,'button',t('عرض حالة الربط','View connection status'),'btn soft');
+        see.type='button';see.onclick=()=>{const target=root.querySelector('[data-paw-connection-status]');if(target){target.open=true;expanded.add('connection-status');target.scrollIntoView({block:'nearest'});}};
+      }
+    }
     const filters=add(root,'div','','pm-filters');
     const label=add(filters,'label',t('فترة الإعلانات','Ad reporting period'));
     const select=add(label,'select');
@@ -309,13 +354,27 @@
     add(acquisition,'p',t('قد يظهر نفس العميل في أكثر من منصة. لا نجمع العملاء الفريدين عبر المنصات، ولا نحسب تكلفة اكتساب العميل أو العائد من مصدر مسجل وحده.','A customer may appear on more than one platform. Do not sum unique customers across channels or calculate ad acquisition cost or return from a recorded source alone.'),'hint');
     root.append(compare);
     const status=disclosure(root,'connection-status',t('حالة الربط وإحصائيات الحسابات','Connection status & account insights'));
+    status.setAttribute('data-paw-connection-status','');
+    add(status,'p',t('آخر محاولة فحص: ','Last check attempt: ')+timestamp(lastCheckAt),'hint');
+    add(status,'p',t('يتحدث الفحص كل ١٥ دقيقة أثناء فتح صفحة التسويق فقط. التفويضات النهائية مؤجلة حسب خطة LIVE.','Checks refresh every 15 minutes while Marketing is open. Final authorizations are deferred to the LIVE cutover.'),'hint');
+    const check=add(status,'button',fetching?t('جاري الفحص…','Checking…'):t('فحص الاتصال الآن','Check connections now'),'btn soft');check.type='button';check.disabled=fetching;check.onclick=refreshMetrics;
+    if(issueKeys.length){
+      const warning=add(status,'p',t('تحتاج مراجعة: ','Needs attention: ')+issueKeys.map(name).join('، '),'hint');warning.setAttribute('role','status');
+    }
     const list=add(status,'div','','pm-compact-list');
     for(const [key,ar,en,c,arStatus,enStatus,arDetail,enDetail] of platforms) {
       const p=data?.[key];
       const node=disclosure(list,'platform-'+key,name(key),'pm-platform');
       node.style.setProperty('--pm-color',c);
       add(node.querySelector('summary'),'small',sourceStatus(key),'hint');
+      if(key==='tiktok'){
+        add(node,'small',health(key)==='authorized_unverified'?t('التفويض محفوظ في TEST، ولم يُثبت جلب الإحصائيات بعد.','Authorization is stored in TEST; retrieving insights is not yet verified.'):t('حالة التفويض من خدمة TEST، وليست إثبات اتصال بحساب الإعلانات.','Authorization status comes from TEST; it is not proof of ad-account connectivity.'),'hint');
+        continue;
+      }
       if(arStatus){add(node,'small',t(arDetail,enDetail),'hint');continue;}
+      if(['expired','authorization_invalid'].includes(health(key)))add(node,'small',t('التفويض النهائي مؤجل إلى LIVE. لا يلزم إصدار مفتاح جديد الآن.','Final authorization is deferred to LIVE. No new key is required now.'),'hint');
+      if(key==='snapchat')add(node,'small',t('التجديد التلقائي عند الحاجة مبرمج مسبقاً.','On-demand automatic refresh is already implemented.'),'hint');
+      if(p?.status!=='connected'&&lastSuccess.has(key))add(node,'small',t('آخر جلب ناجح في هذه الجلسة','Last successful fetch in this session')+' · '+timestamp(lastSuccess.get(key)),'hint');
       if(key==='whatsapp') {
         if(p?.status==='available'){
           for(const [field,arLabel,enLabel] of [['received','الرسائل الواردة','Incoming messages'],['awaitingDelivery','بانتظار تأكيد التسليم','Awaiting delivery confirmation'],['delivered','تم تسليمها','Delivered'],['failed','تعذّر تسليمها','Delivery failed']])add(node,'small',t(arLabel,enLabel)+' · '+number(p[field]));
@@ -336,7 +395,7 @@
           for(const point of metrics.daily)add(node,'small',timestamp(point.endTime)+' · '+number(point.value),'hint');
         }else if(p?.status==='connected')add(node,'small',t('لا توجد قيم يومية مؤكدة.','No verified daily values.'),'hint');
       }
-      if(Number.isInteger(p?.diagnostic?.apiCode))add(node,'small','Meta API: '+p.diagnostic.apiCode,'hint');
+      if(Number.isInteger(p?.diagnostic?.apiCode))add(node,'small','Meta API: '+p.diagnostic.apiCode+(Number.isInteger(p.diagnostic.apiSubcode)?' / '+p.diagnostic.apiSubcode:''),'hint');
     }
 
     const campaigns=card(root,t('تفاصيل الحملات الإعلانية','Ad campaign details'));
@@ -368,16 +427,34 @@
     const current = () => document.querySelector('[data-paw-platform-insights]');
     if (current()) render(current());
     try {
-      const { data, error } = await window.PAWAPP_AUTH.client.functions.invoke('concierge-social-insights-test', { body: { adPeriod } });
-      if (error || !data?.instagram || !data?.facebook) throw new Error('Platform insights unavailable');
-      results = data;
+      const client=window.PAWAPP_AUTH.client;
+      const [insights,tiktok]=await Promise.allSettled([
+        client.functions.invoke('concierge-social-insights-test',{body:{adPeriod}}),
+        client.functions.invoke('concierge-tiktok-callback-test',{body:{action:'status'}})
+      ]);
+      tiktokState=tiktok.status==='fulfilled'&&!tiktok.value?.error?tiktok.value?.data:null;
+      const value=insights.status==='fulfilled'?insights.value:null;
+      if(!value||value.error||!value.data?.instagram||!value.data?.facebook)throw new Error('Platform insights unavailable');
+      results=value.data;
+      for(const key of ['instagram','facebook','metaAds','snapchat']){
+        const p=results[key];
+        if(p?.status==='connected'&&Number.isFinite(Date.parse(p.updatedAt)))lastSuccess.set(key,p.updatedAt);
+      }
     } catch {
       failed = true;
       results = undefined;
     } finally {
+      lastCheckAt = new Date().toISOString();
       fetching = false;
       if (current()) render(current());
     }
+  }
+
+  function maybeCheckVisible(){
+    if(document.visibilityState!=='visible'||fetching||window.PAWAPP_AUTH?.access?.role!=='admin')return;
+    const root=document.querySelector('[data-paw-platform-insights]');
+    if(!root||!root.closest('.page')?.classList.contains('active'))return;
+    if(!lastCheckAt||Date.now()-Date.parse(lastCheckAt)>=AUTO_CHECK_MS)void refreshMetrics();
   }
 
   window.PawPlatformInsights = function(parent, inputs) {
@@ -386,6 +463,11 @@
     const root = add(parent, 'section', '', 'card pm-card');
     root.setAttribute('data-paw-platform-insights', '');
     render(root);
-    if (!results && !fetching && !failed) void refreshMetrics();
+    if(!checkTimerStarted){
+      checkTimerStarted=true;
+      document.addEventListener('visibilitychange',maybeCheckVisible);
+      setInterval(maybeCheckVisible,60*1000);
+    }
+    maybeCheckVisible();
   };
 })();

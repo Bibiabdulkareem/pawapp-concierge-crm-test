@@ -15,10 +15,15 @@ const cases=[
 ['tiktok',undefined,false,false,false,'not_checked'],
 ['googleAds',undefined,false,true,true,'pending_setup'],
 ['youtube',undefined,false,false,true,'pending_setup'],
+['youtube',{status:'pending_authorization'},false,false,true,'pending_authorization'],
+['googleAds',{status:'configuration_required'},false,false,true,'credentials_required'],
+['youtube',{status:'authorized'},false,false,true,'authorized_unverified'],
+['googleAds',{status:'connected'},false,true,true,'connected'],
+['youtube',{status:'unavailable'},false,false,true,'unavailable'],
 ['instagram',{status:'connected'},false,true,true,'unavailable'],
 ['instagram',undefined,true,false,false,'checking'],
 ['facebook',undefined,false,false,false,'not_checked'],
 ['snapchat',{status:'authorization_required'},false,false,true,'pending_authorization']];
 for(const [k,p,f,e,c,want] of cases)assert.equal(s(k,p,f,e,c),want,k+' '+want);
 assert.equal(needsAttention('expired'),true);assert.equal(needsAttention('webhook_received'),false);assert.equal(needsAttention('connected'),false);
-console.log('PASS: 18 connection classification cases and 3 alert checks; no provider requests.');
+console.log('PASS: 23 connection classification cases and 3 alert checks; no provider requests.');

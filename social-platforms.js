@@ -16,11 +16,19 @@
   let fetching = false;
   let failed = false;
   let lastCheckAt = null, tiktokState = null, checkTimerStarted = false;
+  const googleStates=Object.create(null), googleBusy=new Set(), googleMessages=Object.create(null);
   const lastSuccess = new Map();
   const AUTO_CHECK_MS = 15 * 60 * 1000;
   function connectionState(key,p,fetching,failed,checked){
   if(fetching)return 'checking';
-  if(key==='youtube'||key==='googleAds')return 'pending_setup';
+  if(key==='youtube'||key==='googleAds'){
+    if(p?.status==='connected')return 'connected';
+    if(p?.status==='authorized')return 'authorized_unverified';
+    if(p?.status==='pending_authorization'||p?.status==='ready')return 'pending_authorization';
+    if(p?.status==='configuration_required')return 'credentials_required';
+    if(p?.status==='unavailable')return 'unavailable';
+    return 'pending_setup';
+  }
   if(key==='tiktok'){
     if(p?.status==='authorized')return 'authorized_unverified';
     if(p?.status==='ready')return 'pending_authorization';
@@ -165,7 +173,7 @@
         values.forEach((value,index)=>{const td=add(row,'td',String(value??'—'));td.dataset.label=headers[index];});
       }
     }
-    const health = key => connectionState(key,key==='tiktok'?tiktokState:data?.[key],fetching,failed,!!lastCheckAt);
+    const health = key => connectionState(key,key==='tiktok'?tiktokState:['youtube','googleAds'].includes(key)?googleStates[key]:data?.[key],fetching,failed,!!lastCheckAt);
     const healthLabels = {
       checking:['جاري الفحص…','Checking…'],
       connected:['متصل · بيانات فعلية','Connected · verified data'],
@@ -371,6 +379,21 @@
         add(node,'small',health(key)==='authorized_unverified'?t('التفويض محفوظ في TEST، ولم يُثبت جلب الإحصائيات بعد.','Authorization is stored in TEST; retrieving insights is not yet verified.'):t('حالة التفويض من خدمة TEST، وليست إثبات اتصال بحساب الإعلانات.','Authorization status comes from TEST; it is not proof of ad-account connectivity.'),'hint');
         continue;
       }
+      if(key==='youtube'||key==='googleAds'){
+        const g=googleStates[key];
+        add(node,'small',t('ربط TEST لقراءة الإحصائيات فقط.','TEST reporting only.'),'hint');
+        if(g?.status==='configuration_required')add(node,'p',t('إعدادات السيرفر غير مكتملة.','Server configuration incomplete.'),'hint');
+        const btn=add(node,'button',googleBusy.has(key)?t('جاري فتح التفويض…','Opening authorization…'):t('ربط الحساب','Connect account'),'btn soft');
+        btn.type='button';btn.disabled=fetching||googleBusy.has(key)||g?.status!=='pending_authorization';btn.onclick=()=>void startGoogle(key);
+        if(googleMessages[key]){const msg=add(node,'p',t(...googleMessages[key]),'hint');msg.setAttribute('role','status');}
+        if(g?.status==='connected'){
+          const grid=add(node,'div','','pm-platform-kpis');
+          if(key==='youtube'){metric(grid,t('المشاهدات','Views'),number(g.views));metric(grid,t('دقائق المشاهدة','Watch minutes'),number(g.watchMinutes));metric(grid,t('المشتركون الجدد','Subscribers gained'),number(g.subscribersGained));metric(grid,t('المشتركون المغادرون','Subscribers lost'),number(g.subscribersLost));}
+          else{metric(grid,t('الإنفاق','Spend'),cash(g.spend,g.currency));metric(grid,t('الظهور','Impressions'),number(g.impressions));metric(grid,t('النقرات','Clicks'),number(g.clicks));metric(grid,t('تحويلات المنصة','Provider conversions'),number(g.providerConversions));}
+          add(node,'small',g.from+' – '+g.to+' · '+timestamp(g.updatedAt),'hint');
+        }
+        continue;
+      }
       if(arStatus){add(node,'small',t(arDetail,enDetail),'hint');continue;}
       if(['expired','authorization_invalid'].includes(health(key)))add(node,'small',t('التفويض النهائي مؤجل إلى LIVE. لا يلزم إصدار مفتاح جديد الآن.','Final authorization is deferred to LIVE. No new key is required now.'),'hint');
       if(key==='snapchat')add(node,'small',t('التجديد التلقائي عند الحاجة مبرمج مسبقاً.','On-demand automatic refresh is already implemented.'),'hint');
@@ -420,6 +443,37 @@
     }
   }
 
+  async function googleInvoke(platform,action,extra={}){
+    if(window.PAWAPP_AUTH?.access?.role!=='admin')throw Error('Admin only');
+    const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-google-callback-test',{body:{platform,action,...extra}});
+    if(r?.error||typeof r?.data?.status!=='string')throw Error('Google unavailable');
+    return r.data;
+  }
+  async function checkGoogle(key){
+    try{
+      const s=await googleInvoke(key,'status');
+      if(s.status!=='authorized'){googleStates[key]=s;return;}
+      const end=new Date(Date.now()-86400000).toISOString().slice(0,10);
+      const days=adPeriod==='last_90d'?90:30;
+      const from=new Date(Date.parse(end)-(days-1)*86400000).toISOString().slice(0,10);
+      const r=await googleInvoke(key,'report',{from,to:end});
+      googleStates[key]=r.status==='connected'?{...r,updatedAt:new Date().toISOString()}:r;
+    }catch{googleStates[key]={status:'unavailable'};}
+  }
+  async function startGoogle(key){
+    if(googleBusy.has(key)||googleStates[key]?.status!=='pending_authorization'||window.PAWAPP_AUTH?.access?.role!=='admin')return;
+    googleBusy.add(key);delete googleMessages[key];
+    const current=()=>document.querySelector('[data-paw-platform-insights]');
+    if(current())render(current());
+    try{
+      const r=await googleInvoke(key,'start');
+      if(r.status!=='ready'||typeof r.url!=='string')throw Error('Not ready');
+      const u=new URL(r.url);
+      if(u.origin!=='https://accounts.google.com'||u.pathname!=='/o/oauth2/v2/auth'||u.username||u.password)throw Error('Unexpected URL');
+      window.location.assign(u.href);
+    }catch{googleMessages[key]=['تعذر فتح التفويض. افحصي حالة الاتصال مرة أخرى.','Could not open authorization. Check connection again.'];}
+    finally{googleBusy.delete(key);if(current())render(current());}
+  }
   async function refreshMetrics() {
     if (fetching || window.PAWAPP_AUTH?.access?.role !== 'admin') return;
     fetching = true;
@@ -430,7 +484,8 @@
       const client=window.PAWAPP_AUTH.client;
       const [insights,tiktok]=await Promise.allSettled([
         client.functions.invoke('concierge-social-insights-test',{body:{adPeriod}}),
-        client.functions.invoke('concierge-tiktok-callback-test',{body:{action:'status'}})
+        client.functions.invoke('concierge-tiktok-callback-test',{body:{action:'status'}}),
+        checkGoogle('youtube'),checkGoogle('googleAds')
       ]);
       tiktokState=tiktok.status==='fulfilled'&&!tiktok.value?.error?tiktok.value?.data:null;
       const value=insights.status==='fulfilled'?insights.value:null;

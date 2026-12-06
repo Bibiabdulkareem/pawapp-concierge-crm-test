@@ -13,3 +13,4 @@ jobs:
       - run: node tests/google-oauth-core.mjs
       - run: node tests/google-callback.mjs
       - run: node tests/google-storage.mjs
+      - run: node tests/social-connection-health.cjs

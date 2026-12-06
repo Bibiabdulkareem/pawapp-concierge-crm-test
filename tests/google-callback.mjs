@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createHandler} from '../supabase/functions/concierge-google-callback-test/index.mjs';
+const project='https://fccvnotgsmxirhztveai.supabase.co',endpoint=project+'/functions/v1/concierge-google-callback-test';
+const env=k=>({SUPABASE_URL:project,PAWAPP_TEST_GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',PAWAPP_TEST_GOOGLE_CLIENT_SECRET:'fixture-secret',PAWAPP_TEST_YOUTUBE_CHANNEL_ID:'UCabcdefghijklmnopqrstuv',PAWAPP_TEST_GOOGLE_ADS_CUSTOMER_ID:'1234567890'}[k]);
+const states=new Map(),connections=new Map();let tokenCalls=0;
+const store={async admin(auth){return auth==='Bearer admin'?'admin-id':null},async activeAdmin(id){return id==='admin-id'},async putState(s){states.set(s.state,s)},async consumeState(state){const s=states.get(state);states.delete(state);return s},async saveConnection(p,t){connections.set(p,t)},async getConnection(p){return connections.get(p)}};
+const fetcher=async(url,o)=>{if(url==='https://oauth2.googleapis.com/token'){tokenCalls++;return Response.json({access_token:'fixture-token',refresh_token:'fixture-refresh',expires_in:3600,scope:'https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/yt-analytics.readonly'});}if(url.includes('/channels?'))return Response.json({items:[{id:'UCabcdefghijklmnopqrstuv'}]});if(url.includes('youtubeanalytics.googleapis.com'))return Response.json({columnHeaders:[{name:'views'},{name:'estimatedMinutesWatched'},{name:'subscribersGained'},{name:'subscribersLost'}],rows:[[2,3,1,0]]});throw Error('unexpected network');};
+const h=createHandler(env,{store,fetcher});
+const post=(body,auth='Bearer admin')=>h(new Request(endpoint,{method:'POST',headers:{Authorization:auth,'Content-Type':'application/json'},body:JSON.stringify(body)}));
+assert.equal((await post({action:'start',platform:'youtube'},'Bearer staff')).status,403);
+const start=await (await post({action:'start',platform:'youtube'})).json();assert.equal(start.status,'ready');const state=new URL(start.url).searchParams.get('state');assert.equal(states.size,1);
+const cb=endpoint+'?state='+state+'&code=fixture-code';assert.equal((await h(new Request(cb))).status,303);assert.equal(connections.size,1);assert.equal(tokenCalls,1);
+assert.equal((await h(new Request(cb))).status,400);assert.equal(tokenCalls,1);
+const status=await (await post({action:'status',platform:'youtube'})).text();assert.match(status,/authorized/);assert.ok(!status.includes('fixture-refresh'));assert.ok(!status.includes('fixture-token'));
+const report=await (await post({action:'report',platform:'youtube',from:'2026-11-01',to:'2026-11-30'})).json();assert.equal(report.views,2);assert.equal(report.status,'connected');
+assert.equal((await createHandler(()=>undefined,{store,fetcher})(new Request(endpoint))).status,503);
+console.log('PASS Google callback admin-only, single-use state, identity, redacted status and reports');

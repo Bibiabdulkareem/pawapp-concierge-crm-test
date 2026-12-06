@@ -1,0 +1,28 @@
+name: TEST Google runtime smoke
+on:
+  push:
+    branches: ["test/google-report-readers-20261206"]
+    paths: [".github/workflows/google-runtime-smoke-test.yml"]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check deployed TEST callback and rejection of unauthenticated requests
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const url='https://fccvnotgsmxirhztveai.supabase.co/functions/v1/concierge-google-callback-test';
+          const get=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
+          assert.equal(get.status,200);
+          assert.deepEqual(await get.json(),{status:'callback_ready',environment:'TEST'});
+          const post=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'status',platform:'youtube'}),redirect:'error',signal:AbortSignal.timeout(15000)});
+          assert.equal(post.status,401);
+          assert.equal((await post.json()).status,'unauthorized');
+          const bad=await fetch(url+'?state=invalid',{redirect:'error',signal:AbortSignal.timeout(15000)});
+          assert.equal(bad.status,400);
+          assert.equal((await bad.json()).status,'invalid_state');
+          console.log('PASS deployed TEST runtime: ready, unauthenticated denied, malformed callback denied');
+          JS

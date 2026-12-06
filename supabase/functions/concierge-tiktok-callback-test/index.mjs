@@ -50,7 +50,13 @@ export function createHandler(env, requestFetch = fetch) {
   async function identifyAdmin(authorization) {
     const userHeaders = { authorization, apikey: env('SUPABASE_ANON_KEY') };
     const user = await read(projectUrl + '/auth/v1/user', { headers: userHeaders });
-    return typeof user.id === 'string' && await isActiveAdmin(user.id, userHeaders) ? user.id : null;
+    if (typeof user.id !== 'string' || !await isActiveAdmin(user.id, userHeaders)) return null;
+    // Only authenticated, MFA-verified admins may start or inspect OAuth.
+    // External callbacks continue to use the existing single-use state validation.
+    const verified = await read(projectUrl + '/rest/v1/rpc/is_test_admin', {
+      method: 'POST', headers: { ...userHeaders, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    return verified === true ? user.id : null;
   }
 
   async function isActiveAdmin(userId, requestHeaders) {

@@ -1,0 +1,13 @@
+name: TEST Google OAuth core
+on:
+  push:
+    branches: ["test/google-report-readers-20261206"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tests/google-oauth-core.mjs

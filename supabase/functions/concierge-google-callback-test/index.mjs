@@ -29,6 +29,7 @@ export function createHandler(env,{store,fetcher=fetch}={}){
     // Verify exact configured account before persisting any credential.
     const yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10);
     await report(row.platform,t.accessToken,yesterday,yesterday);
+    if(!await store.activeAdmin(row.adminId))return json({status:'invalid_state'},400);
     await store.saveConnection(row.platform,{refreshToken:t.refreshToken,scopes:t.scopes,connectedAt:new Date().toISOString()});
     return result('authorized',row.platform);
    }catch{return json({status:'authorization_failed'},400);}

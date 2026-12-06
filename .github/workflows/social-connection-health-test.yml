@@ -1,0 +1,15 @@
+name: TEST social connection health
+on:
+  push:
+    branches: ["test/social-connection-health-20261206"]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check social-platforms.js
+      - run: node --check finance-entry.js
+      - run: node tests/social-connection-health.cjs

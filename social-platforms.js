@@ -318,6 +318,14 @@
     const crmStats=crmReady?crmInputs.summarize(crmInputs.cases,crmInputs.lines,crmInputs.normalize,{from:crmFrom,to:crmTo}):null;
     if(crmFrom&&crmTo&&crmFrom>crmTo)add(acquisition,'p',t('تاريخ البداية بعد النهاية.','Start date is after end date.'),'hint');
     const crmGroups=new Map((crmStats?.groups||[]).map(g=>[g.key,g]));
+    const kwd=v=>typeof v==='bigint'&&window.PawFinanceCore?.format?window.PawFinanceCore.format(v)+' '+t('د.ك','KWD'):'—';
+    const outcomeGrid=add(acquisition,'div','','pm-platform-kpis');
+    metric(outcomeGrid,t('عملاء دفعوا بالكامل','Fully paid customers'),number(crmStats?.paidPhones),t('أرقام مختلفة · خدمات مكتملة','Unique phones · completed services'));
+    metric(outcomeGrid,t('عمليات مكتملة ومدفوعة','Completed & fully paid cases'),number(crmStats?.paidCases));
+    metric(outcomeGrid,t('مدفوعات العملاء المسجلة','Recorded client payments'),kwd(crmStats?.clientPaid),t('تشمل الدفعات الجزئية؛ حسب تاريخ الخدمة','Includes partial payments; by service date'));
+    metric(outcomeGrid,t('عمولات PawApp المحصلة','Collected PawApp fees'),kwd(crmStats?.collected));
+    if(crmStats?.paymentReviewCases>0||crmStats?.paidCasesWithoutPhone>0)add(acquisition,'p',t('عمليات تحتاج مراجعة مالية: ','Cases needing payment review: ')+number(crmStats.paymentReviewCases)+' · '+t('عمليات مدفوعة بدون هاتف صالح: ','Paid cases without valid phone: ')+number(crmStats.paidCasesWithoutPhone),'hint');
+    add(acquisition,'p',t('يشمل الملخص جميع مصادر الكونسيرج بدون تكرار أرقام العملاء. هذه ليست تنزيلات التطبيق أو عملاء جدد من الإعلانات.','Summary includes all Concierge sources, deduplicated by phone. These are not app installs or newly acquired ad customers.'),'hint');
     const acquisitionList=add(acquisition,'div','','pm-compact-list');
     const aggregatePlacement=key=>{
       if(!meta||!Array.isArray(meta.placements)||!meta.placements.length)return null;
@@ -337,7 +345,11 @@
       metric(grid,t('أرقام عملاء مختلفة','Distinct customer phones'),number(distinct));
       metric(grid,t('عمليات مكتملة','Completed cases'),number(completed));
       metric(grid,t('عمولات PawApp المسجلة','Recorded PawApp fees'),crmReady&&window.PawFinanceCore?.format?window.PawFinanceCore.format(group?.fee??0n)+' '+t('د.ك','DK'):'—');
-      metric(grid,t('عمولات محصلة','Collected fees'),crmReady&&window.PawFinanceCore?.format?window.PawFinanceCore.format(group?.collected??0n)+' '+t('د.ك','DK'):'—');
+      metric(grid,t('عمولات محصلة','Collected fees'),crmReady?kwd(group?.collected??0n):'—');
+      metric(grid,t('عملاء دفعوا بالكامل','Fully paid customers'),number(crmReady?(group?.paidPhones.size??0):null));
+      metric(grid,t('عمليات مكتملة ومدفوعة','Completed & fully paid cases'),number(crmReady?(group?.paidCases??0):null));
+      metric(grid,t('مدفوعات العملاء المسجلة','Recorded client payments'),crmReady?kwd(group?group.clientPaid:0n):'—');
+      if(group?.paymentReviewCases>0)add(node,'p',t('مدفوعات تحتاج مراجعة: ','Payments need review: ')+number(group.paymentReviewCases),'hint');
       if(key==='googleAds')add(node,'p',t('مصدر Google المسجل لا يثبت أن العميل جاء من Google Ads.','Recorded Google source does not prove Google Ads attribution.'),'hint');
       if(key!=='whatsapp'){
         const adGrid=add(node,'div','','pm-platform-kpis');
@@ -354,8 +366,8 @@
         metric(adGrid,t('تنزيلات التطبيق المنسوبة','Attributed app installs'),number(installs),installs===null?t('التتبع غير مؤكد','Tracking unverified'):t('حسب تقرير المنصة','Provider-reported'));
         metric(adGrid,t('تكلفة التنزيل','Cost per install'),cash(installs>0&&valid(report?.spend)?report.spend/installs:null,report?.currency));
         metric(adGrid,t('عملاء من إعلانات مثبتة','Verified ad-acquired customers'),'—');
-        metric(adGrid,t('تكلفة اكتساب العميل','Cost per acquired customer'),'—');
-        metric(adGrid,t('عائد الحملات','Ad return (ROAS)'),'—');
+        metric(adGrid,t('تكلفة اكتساب العميل (CAC)','Customer acquisition cost (CAC)'),'—',t('إسناد العملاء الجدد للحملات غير متاح','New customer campaign attribution unavailable'));
+        metric(adGrid,t('عائد الحملات (ROAS)','Ad return (ROAS)'),'—',t('المبيعات المنسوبة للإعلان غير متاحة','Verified ad-attributed sales unavailable'));
         if(!report)add(node,'p',t('بيانات الإعلان لهذه المنصة غير متاحة حالياً.','Ad data is currently unavailable for this platform.'),'hint');
       }else add(node,'p',t('واتساب قناة تواصل؛ إحصائيات الرسائل في حالة الربط أدناه.','WhatsApp is a contact channel; message statistics are in connection details below.'),'hint');
     }

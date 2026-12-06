@@ -8,20 +8,31 @@ function sourceKey(v){
 function summarizeMarketing(cases,lines,normalize,filters={}){
  const keyOf=c=>filters.grouped&&typeof window.PawAnalyticsSourceGroup==='function'?window.PawAnalyticsSourceGroup(sourceKey(c.source)):sourceKey(c.source);
  const rows=cases.filter(c=>c.workflow_status!=='cancelled'&&(!filters.from||c.service_date&&c.service_date>=filters.from)&&(!filters.to||c.service_date&&c.service_date<=filters.to)&&(!filters.source||keyOf(c)===filters.source));
- const ids=new Map(rows.map(c=>[String(c.id),keyOf(c)])), groups=new Map(),phones=new Set();
+ const ids=new Map(rows.map(c=>[String(c.id),keyOf(c)])), groups=new Map(),phones=new Set(),paidPhones=new Set(),byCase=new Map();
  const completedStatuses=new Set(['appointment_completed','payment_completed','closed']);
  for(const c of rows){
   const key=keyOf(c);
-  if(!groups.has(key))groups.set(key,{key,cases:0,completed:0,phones:new Set(),total:0n,fee:0n,collected:0n});
+  if(!groups.has(key))groups.set(key,{key,cases:0,completed:0,phones:new Set(),total:0n,fee:0n,collected:0n,paidCases:0,paidPhones:new Set(),paidCasesWithoutPhone:0,clientPaid:0n,paymentReviewCases:0});
   const g=groups.get(key),p=normalize(c.client_phone);
   g.cases++;if(completedStatuses.has(c.workflow_status))g.completed++;if(p){g.phones.add(p);phones.add(p);}
  }
  for(const l of lines){
-  const key=ids.get(String(l.caseId));if(!key||l.cancelled)continue;
+  const id=String(l.caseId),key=ids.get(id);if(!key||l.cancelled)continue;
   const g=groups.get(key);g.total+=l.total??0n;g.fee+=l.paw??0n;g.collected+=l.pawCollected??0n;
+  if(!byCase.has(id))byCase.set(id,[]);byCase.get(id).push(l);
+ }
+ for(const c of rows){
+  const g=groups.get(keyOf(c)),ls=byCase.get(String(c.id))||[],components=new Set(ls.map(l=>l.component));
+  const invalid=!components.has('main')||components.size!==ls.length||ls.some(l=>!['main','transport'].includes(l.component)||typeof l.paid!=='bigint'||typeof l.total!=='bigint'||l.paid<0n||l.total<0n||l.paid>l.total||l.unknown);
+  if(invalid){g.paymentReviewCases++;g.clientPaid=null;continue;}
+  if(g.clientPaid!==null)g.clientPaid+=ls.reduce((n,l)=>n+l.paid,0n);
+  if(completedStatuses.has(c.workflow_status)&&ls.some(l=>l.total>0n)&&ls.every(l=>l.total===0n||l.isPaid&&l.paid===l.total)){
+   g.paidCases++;const p=normalize(c.client_phone);if(p){g.paidPhones.add(p);paidPhones.add(p);}else g.paidCasesWithoutPhone++;
+  }
  }
  const ordered=[...groups.values()].sort((a,b)=>b.cases-a.cases||a.key.localeCompare(b.key));
- return {cases:rows.length,completed:ordered.reduce((a,g)=>a+g.completed,0),phones:phones.size,total:ordered.reduce((a,g)=>a+g.total,0n),fee:ordered.reduce((a,g)=>a+g.fee,0n),collected:ordered.reduce((a,g)=>a+g.collected,0n),groups:ordered};
+ const sum=k=>ordered.reduce((a,g)=>a+g[k],0);
+ return {cases:rows.length,completed:sum('completed'),phones:phones.size,total:ordered.reduce((a,g)=>a+g.total,0n),fee:ordered.reduce((a,g)=>a+g.fee,0n),collected:ordered.reduce((a,g)=>a+g.collected,0n),paidCases:sum('paidCases'),paidPhones:paidPhones.size,paidCasesWithoutPhone:sum('paidCasesWithoutPhone'),paymentReviewCases:sum('paymentReviewCases'),clientPaid:ordered.some(g=>g.clientPaid===null)?null:ordered.reduce((a,g)=>a+g.clientPaid,0n),groups:ordered};
 }
 (function marketingUI(){
 'use strict';

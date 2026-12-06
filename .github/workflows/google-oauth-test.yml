@@ -12,3 +12,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: node tests/google-oauth-core.mjs
       - run: node tests/google-callback.mjs
+      - run: node tests/google-storage.mjs

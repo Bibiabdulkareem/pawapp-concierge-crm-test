@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {authorizationUrl,exchangeCode,refreshAccess,scopeFor} from '../supabase/functions/concierge-google-callback-test/google-core.mjs';
+const cfg={clientId:'fixture.apps.googleusercontent.com',clientSecret:'fixture-secret',redirectUri:'https://fccvnotgsmxirhztveai.supabase.co/functions/v1/concierge-google-callback-test'};
+const state='a'.repeat(64),verifier='b'.repeat(64);
+const u=new URL(await authorizationUrl(cfg,'youtube',state,verifier));
+assert.equal(u.origin,'https://accounts.google.com');assert.equal(u.searchParams.get('state'),state);assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.equal(u.searchParams.get('access_type'),'offline');
+assert.ok(u.searchParams.get('scope').includes('youtube.readonly'));assert.ok(!u.searchParams.get('scope').includes('adwords'));
+assert.deepEqual(scopeFor('googleAds'),['https://www.googleapis.com/auth/adwords']);
+assert.throws(()=>scopeFor('invalid'));
+const fetcher=async(url,o)=>{assert.equal(url,'https://oauth2.googleapis.com/token');assert.equal(o.method,'POST');const p=new URLSearchParams(o.body);assert.equal(p.get('client_secret'),'fixture-secret');assert.equal(p.get('code_verifier'),verifier);return Response.json({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600,scope:scopeFor('youtube').join(' '),token_type:'Bearer'});};
+const t=await exchangeCode(cfg,'youtube','fixture-code',verifier,fetcher);assert.equal(t.refreshToken,'fixture-refresh');
+await assert.rejects(()=>exchangeCode(cfg,'youtube','fixture-code',verifier,async()=>Response.json({error:'invalid_grant',error_description:'fixture-secret'},{status:400})),e=>e.message==='Google token HTTP 400');
+await assert.rejects(()=>exchangeCode(cfg,'youtube','fixture-code',verifier,async()=>Response.json({access_token:'fixture-access',expires_in:3600,scope:'https://www.googleapis.com/auth/youtube.readonly'})),/Missing required scopes/);
+const fresh=await refreshAccess(cfg,'youtube','fixture-refresh',async(url,o)=>{assert.equal(new URLSearchParams(o.body).get('grant_type'),'refresh_token');return Response.json({access_token:'fixture-new',expires_in:3600,token_type:'Bearer'});});assert.equal(fresh.accessToken,'fixture-new');assert.equal(fresh.refreshToken,'fixture-refresh');
+console.log('PASS Google OAuth scopes, PKCE, exchange, refresh and safe errors');

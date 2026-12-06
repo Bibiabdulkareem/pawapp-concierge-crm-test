@@ -1,0 +1,15 @@
+name: TEST marketing paid outcomes
+on:
+  push:
+    branches: ["test/marketing-paid-outcomes-20261206"]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check marketing-ui.js && node --check social-platforms.js && node --check finance-entry.js
+      - run: node tests/marketing-paid-outcomes.cjs
+      - run: node tests/social-connection-health.cjs

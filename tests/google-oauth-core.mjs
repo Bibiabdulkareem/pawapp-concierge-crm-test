@@ -13,3 +13,21 @@ await assert.rejects(()=>exchangeCode(cfg,'youtube','fixture-code',verifier,asyn
 await assert.rejects(()=>exchangeCode(cfg,'youtube','fixture-code',verifier,async()=>Response.json({access_token:'fixture-access',expires_in:3600,scope:'https://www.googleapis.com/auth/youtube.readonly'})),/Missing required scopes/);
 const fresh=await refreshAccess(cfg,'youtube','fixture-refresh',async(url,o)=>{assert.equal(new URLSearchParams(o.body).get('grant_type'),'refresh_token');return Response.json({access_token:'fixture-new',expires_in:3600,token_type:'Bearer'});});assert.equal(fresh.accessToken,'fixture-new');assert.equal(fresh.refreshToken,'fixture-refresh');
 console.log('PASS Google OAuth scopes, PKCE, exchange, refresh and safe errors');
+const {readGoogleAds,readYouTube}=await import('../supabase/functions/concierge-google-callback-test/google-core.mjs');
+const dates={from:'2026-11-01',to:'2026-11-30'},customerId='1234567890',channelId='UCabcdefghijklmnopqrstuv';
+let calls=0;
+const ads=await readGoogleAds({customerId,accessToken:'fixture',...dates,fetcher:async(url,o)=>{
+ assert.equal(o.method,'POST');assert.match(url,/\/v26\/customers\/1234567890\/googleAds:search$/);const q=JSON.parse(o.body).query;assert.ok(q.startsWith('SELECT '));calls++;
+ if(q.includes('customer.test_account'))return Response.json({results:[{customer:{id:customerId,currencyCode:'KWD',testAccount:true}}]});
+ return Response.json({results:[{metrics:{costMicros:'1234567',impressions:'100',clicks:'5',conversions:1.5}}]});
+}});
+assert.equal(calls,2);assert.equal(ads.spend,1.234567);assert.equal(ads.currency,'KWD');assert.equal(ads.providerConversions,1.5);
+await assert.rejects(()=>readGoogleAds({customerId,accessToken:'fixture',...dates,fetcher:async()=>Response.json({results:[{customer:{id:customerId,currencyCode:'KWD',testAccount:false}}]})}),/TEST account required/);
+const yt=await readYouTube({channelId,accessToken:'fixture',...dates,fetcher:async(url,o)=>{
+ assert.equal(o.method,'GET');if(url.includes('/channels?'))return Response.json({items:[{id:channelId}]});
+ assert.match(url,/ids=channel%3D%3D/);return Response.json({columnHeaders:[{name:'views'},{name:'estimatedMinutesWatched'},{name:'subscribersGained'},{name:'subscribersLost'}],rows:[[10,20,3,1]]});
+}});
+assert.equal(yt.views,10);assert.equal(yt.subscribersNet,2);
+await assert.rejects(()=>readYouTube({channelId,accessToken:'fixture',...dates,fetcher:async()=>Response.json({items:[{id:'UCwrongwrongwrongwrongxx'}]})}),/Channel identity mismatch/);
+await assert.rejects(()=>readYouTube({channelId,accessToken:'fixture',from:'2026-02-30',to:'2026-03-01',fetcher:async()=>{throw Error('network not allowed')}}),/Invalid dates/);
+console.log('PASS Google reporting, identity, TEST gate, units and date validation');

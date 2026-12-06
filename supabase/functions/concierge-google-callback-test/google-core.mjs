@@ -28,3 +28,51 @@ export function refreshAccess(cfg,platform,refreshToken,fetcher=fetch){
  if(typeof refreshToken!=='string'||!refreshToken)throw Error('Missing refresh token');
  return tokenRequest(cfg,platform,{grant_type:'refresh_token',refresh_token:refreshToken},fetcher,refreshToken);
 }
+
+function validateDates(from,to){
+ const good=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+ if(!good(from)||!good(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Invalid dates');
+}
+async function reportRequest(fetcher,url,accessToken,body){
+ if(typeof accessToken!=='string'||!accessToken)throw Error('Missing access token');
+ const response=await fetcher(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+accessToken,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Error('Google report HTTP '+response.status);
+ const data=await response.json().catch(()=>null);
+ if(!data||typeof data!=='object'||data.error)throw Error('Invalid report response');
+ return data;
+}
+function numeric(v){if(v===null||v===''||v===undefined||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Invalid metric');return Number(v);}
+export async function readGoogleAds({customerId,accessToken,from,to,fetcher=fetch}){
+ validateDates(from,to);
+ if(typeof customerId!=='string'||!/^\d{10}$/.test(customerId))throw Error('Invalid customer ID');
+ const url='https://googleads.googleapis.com/v26/customers/'+customerId+'/googleAds:search';
+ const search=query=>reportRequest(fetcher,url,accessToken,{query});
+ const identity=await search('SELECT customer.id, customer.currency_code, customer.test_account FROM customer');
+ const c=identity.results?.[0]?.customer;
+ if(identity.results?.length!==1||String(c?.id)!==customerId)throw Error('Customer identity mismatch');
+ if(c.testAccount!==true)throw Error('TEST account required');
+ if(!/^[A-Z]{3}$/.test(c.currencyCode||''))throw Error('Invalid currency');
+ const data=await search("SELECT metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM customer WHERE segments.date BETWEEN '"+from+"' AND '"+to+"'");
+ if(data.nextPageToken)throw Error('Unexpected paginated total');
+ if(data.results!==undefined&&!Array.isArray(data.results))throw Error('Invalid report rows');
+ const rows=data.results||[];
+ if(rows.length>1)throw Error('Unexpected total rows');
+ const m=rows[0]?.metrics;
+ if(rows.length&&!m)throw Error('Missing metrics');
+ return {currency:c.currencyCode,spend:m?numeric(m.costMicros??0)/1000000:0,impressions:m?numeric(m.impressions??0):0,clicks:m?numeric(m.clicks??0):0,providerConversions:m?numeric(m.conversions??0):0,from,to,empty:!rows.length};
+}
+export async function readYouTube({channelId,accessToken,from,to,fetcher=fetch}){
+ validateDates(from,to);
+ if(typeof channelId!=='string'||!/^UC[A-Za-z0-9_-]{22}$/.test(channelId))throw Error('Invalid channel ID');
+ const identity=await reportRequest(fetcher,'https://www.googleapis.com/youtube/v3/channels?part=id&mine=true&maxResults=50',accessToken);
+ if(identity.items?.length!==1||identity.items[0]?.id!==channelId||identity.nextPageToken)throw Error('Channel identity mismatch');
+ const metrics=['views','estimatedMinutesWatched','subscribersGained','subscribersLost'];
+ const params=new URLSearchParams({ids:'channel=='+channelId,startDate:from,endDate:to,metrics:metrics.join(',')});
+ const data=await reportRequest(fetcher,'https://youtubeanalytics.googleapis.com/v2/reports?'+params,accessToken);
+ const headers=data.columnHeaders?.map(x=>x.name);
+ if(!Array.isArray(headers)||!metrics.every(x=>headers.includes(x))||new Set(headers).size!==headers.length)throw Error('Invalid metric headers');
+ const rows=data.rows??[];
+ if(!Array.isArray(rows)||rows.length>1||rows.some(row=>!Array.isArray(row)||row.length!==headers.length))throw Error('Unexpected report rows');
+ const get=key=>rows.length?numeric(rows[0][headers.indexOf(key)]):0;
+ return {views:get('views'),watchMinutes:get('estimatedMinutesWatched'),subscribersGained:get('subscribersGained'),subscribersLost:get('subscribersLost'),subscribersNet:get('subscribersGained')-get('subscribersLost'),from,to,empty:!rows.length};
+}

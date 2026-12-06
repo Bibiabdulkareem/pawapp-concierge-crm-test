@@ -40,6 +40,28 @@ function callbackResult(status, direct = false, stage = '') {
   return new Response(null, { status: 303, headers: { ...headers, Location: dashboard + '?tiktok=' + status + '#admin' } });
 }
 
+// Diagnostic metadata only: never persist raw provider bodies, URLs, credentials or cookies.
+export function providerDiagnostic(response, result, direct, region, sensitive = []) {
+  const safeId = value => typeof value === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9_-]{5,95}$/.test(value) &&
+    !sensitive.some(secret => typeof secret === 'string' && secret && value.includes(secret))
+      ? value : null;
+  const safeHeaders = {};
+  for (const name of ['x-tt-logid','x-tt-request-id','x-request-id','cf-ray']) {
+    const value = safeId(response.headers.get(name));
+    if (value) safeHeaders[name] = value;
+  }
+  const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (['application/json','text/html','text/plain','application/problem+json'].includes(contentType)) safeHeaders['content-type'] = contentType;
+  return {
+    endpoint: direct ? 'v1.3' : 'v2.0',
+    region: typeof region === 'string' && /^[a-z]{2}(?:-[a-z]+){1,3}-[0-9]$/.test(region) ? region : null,
+    requestId: safeId(result?.request_id) || safeId(result?.log_id) || safeHeaders['x-tt-logid'] || safeHeaders['x-request-id'] || null,
+    headers: safeHeaders,
+    bodyType: result !== null ? 'json' : contentType === 'text/html' ? 'html' : 'unparsed',
+  };
+}
+
 export function createHandler(env, requestFetch = fetch) {
   async function read(url, options = {}) {
     const response = await requestFetch(url, { ...options, signal: AbortSignal.timeout(10000) });
@@ -160,7 +182,10 @@ export function createHandler(env, requestFetch = fetch) {
       const code = Number.isSafeInteger(result?.code) ? result.code : null;
       const subcode = /^[A-Z][A-Z0-9_]{0,79}$/.test(result?.subcode || '') ? result.subcode : null;
       if (!response.ok || code !== 0) {
-        return reject('provider_response', { httpStatus: response.status, code, subcode });
+        return reject('provider_response', {
+          httpStatus: response.status, code, subcode: subcode && ![secret,authCode,key].some(v=>v&&subcode.includes(v)) ? subcode : null,
+          diagnostic: providerDiagnostic(response, result, direct, env('SB_REGION'), [secret, authCode, key, nonce]),
+        });
       }
       const token = result?.data?.access_token;
       const ids = result?.data?.advertiser_ids;

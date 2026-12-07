@@ -240,7 +240,8 @@
       throw new Error('هذا الإيميل ما عنده Access للنظام.');
     }
 
-    if(access.role==='admin'){
+    const method=await checked(sb.rpc('test_my_auth_method'));
+    if(access.role==='admin'&&method==='totp'){
       const assurance=await checked(sb.auth.mfa.getAuthenticatorAssuranceLevel());
       if(assurance.currentLevel!=='aal2'||assurance.nextLevel!=='aal2'){
         const factors=await checked(sb.auth.mfa.listFactors());
@@ -249,7 +250,7 @@
         return;
       }
       if(await checked(sb.rpc('is_test_admin'))!==true)throw new Error('Administrator verification required. Please sign out and sign in again.');
-    }else if(['operations','accountant','read_only','marketing_manager'].includes(access.role)){
+    }else if(method==='email'&&['admin','operations','accountant','read_only','marketing_manager'].includes(access.role)){
       if(await checked(sb.rpc('paw_test_email_stepup_status'))!==true){
         await showStaffEmailVerification(session);
         return;
@@ -257,6 +258,7 @@
     }else{
       throw new Error('Account is not authorized.');
     }
+    if(access.role==='admin'&&method==='email'&&await checked(sb.rpc('is_test_admin'))!==true)throw new Error(mfaText('سجلي خروج ودخول مرة ثانية لإكمال التحقق بعد تغيير الصلاحية.','Sign out and sign in again to verify your new role.'));
     if(access.role==='marketing_manager' && await checked(sb.rpc('can_test_manage_marketing'))!==true)throw new Error('Marketing verification required. Please sign out and sign in again.');
     window.PAWAPP_AUTH = {
       client: sb,
@@ -462,7 +464,7 @@
     function status(value) { if (message) message.textContent = t(value); }
     if (!employeeId || !selected || !selected.textContent.trim()) return status('اختاري الموظف من القائمة أولاً.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return status('اكتبي إيميل صحيح للموظف.');
-    if (!['operations','accountant','read_only','admin'].includes(role)) return status('الصلاحية غير صحيحة.');
+    if (!['operations','accountant','read_only','marketing_manager','admin'].includes(role)) return status('الصلاحية غير صحيحة.');
     if (button?.disabled) return;
     if (button) button.disabled = true;
     try {

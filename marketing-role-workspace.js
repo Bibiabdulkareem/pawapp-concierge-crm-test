@@ -1,0 +1,41 @@
+/* TEST marketing workspace. Only aggregates and provider reporting APIs. */
+(function(){
+'use strict';
+const a=window.PAWAPP_AUTH;if(a?.access?.role!=='marketing_manager')return;
+const main=document.querySelector('main.main');if(!main)return;
+const nav=document.querySelector('.bottom');if(nav)nav.hidden=true;
+document.querySelectorAll('.fab').forEach(e=>e.hidden=true);
+const lang=()=>window.PawI18n?.language==='en'?'en':'ar';
+const t=(ar,en)=>lang()==='en'?en:ar;
+const names={instagram:'Instagram',facebook:'Facebook',snapchat:'Snapchat',tiktok:'TikTok',youtube:'YouTube',whatsapp:'WhatsApp',google:'Google',manual:'Manual',excel:'Excel',phone:'Phone',form:'Forms',existing:'Returning customer',referral:'Referral',unknown:'Unknown',social:'Social media',internal:'Internal'};
+const colors={instagram:'#EA6857',facebook:'#3478DB',snapchat:'#EAC526',tiktok:'#7963A6',youtube:'#E53935',whatsapp:'#2AA76A',google:'#428F80'};
+let from='',to='',stats=null,busy=false,reportError=false,version=0;const connections={};const pending=new Set();
+function el(parent,tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;parent.append(e);return e;}
+function btn(parent,text,fn,disabled=false){const b=el(parent,'button',text,'btn soft');b.type='button';b.disabled=disabled;b.onclick=fn;return b;}
+function money(v){const n=BigInt(v);const sign=n<0n?'-':'';const abs=n<0n?-n:n;return sign+(abs/1000n).toString()+'.'+(abs%1000n).toString().padStart(3,'0')+' KWD';}
+const validDate=()=>!(from&&to&&from>to);
+function valid(s){return s&&Array.isArray(s.groups)&&Number.isSafeInteger(s.cases)&&Number.isSafeInteger(s.completed)&&Number.isSafeInteger(s.phones)&&['total','fee','collected'].every(k=>typeof s[k]==='string'&&/^-?\d+$/.test(s[k]))&&s.groups.every(g=>Object.hasOwn(names,g.key)&&['cases','completed','phones'].every(k=>Number.isSafeInteger(g[k]))&&['total','fee','collected'].every(k=>typeof g[k]==='string'&&/^-?\d+$/.test(g[k])));}
+async function refreshReport(){const ticket=++version;busy=true;reportError=false;stats=null;render();if(!validDate()){busy=false;reportError=true;render();return;}
+try{const r=await a.client.rpc('test_marketing_summary',{p_from:from||null,p_to:to||null,p_grouped:false,p_source:null});if(r.error||!valid(r.data))throw Error('report');if(ticket===version)stats=r.data;}
+catch{if(ticket===version)reportError=true;}finally{if(ticket===version){busy=false;render();}}}
+async function google(platform,action,extra={}){const r=await a.client.functions.invoke('concierge-google-callback-test',{body:{platform,action,...extra}});if(r.error||typeof r.data?.status!=='string')throw Error('provider');return r.data;}
+async function status(platform){pending.add(platform);render();try{let s=await google(platform,'status');if(s.status==='authorized'){const end=new Date(Date.now()-86400000).toISOString().slice(0,10);const start=new Date(Date.parse(end)-29*86400000).toISOString().slice(0,10);s=await google(platform,'report',{from:start,to:end});}connections[platform]=s;}catch{connections[platform]={status:'unavailable'};}finally{pending.delete(platform);render();}}
+async function connect(platform){if(pending.has(platform)||connections[platform]?.status!=='pending_authorization')return;pending.add(platform);render();try{const r=await google(platform,'start');const u=new URL(r.url);if(r.status!=='ready'||u.origin!=='https://accounts.google.com'||u.pathname!=='/o/oauth2/v2/auth'||u.username||u.password)throw Error('url');location.assign(u.href);}catch{connections[platform]={status:'unavailable'};}finally{pending.delete(platform);render();}}
+function render(){main.replaceChildren();main.dir=lang()==='ar'?'rtl':'ltr';main.lang=lang();
+const style=el(main,'style');style.textContent='.bottom[hidden],.fab[hidden]{display:none!important}#marketingWorkspace{max-width:1100px;margin:auto;padding:12px;color:#19386c}#marketingWorkspace .mk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}#marketingWorkspace .mk-kpi{padding:12px;background:#f4f8fd;border:1px solid #dbe2ed;border-radius:12px;min-width:0}#marketingWorkspace strong{display:block;font-size:20px;overflow-wrap:anywhere}#marketingWorkspace .mk-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end}#marketingWorkspace label{display:grid;gap:4px;min-width:0;flex:1}#marketingWorkspace input{width:100%;min-width:0;box-sizing:border-box;padding:8px}#marketingWorkspace .mk-row{padding:10px 0;border-bottom:1px solid #dbe2ed;display:grid;grid-template-columns:minmax(90px,1fr) repeat(2,minmax(65px,1fr));gap:8px;overflow-wrap:anywhere}#marketingWorkspace .mk-platform{border-inline-start:4px solid #80b5ed}';
+const root=el(main,'section',undefined,'page active');root.id='marketingWorkspace';el(root,'h1',t('مركز التسويق','Marketing Center'));el(root,'p','PawApp Concierge — TEST','hint');
+const summary=el(root,'section',undefined,'card');el(summary,'h2',t('التقارير التسويقية','Marketing reports'));const form=el(summary,'div',undefined,'mk-controls');
+for(const [label,value,set] of [[t('من','From'),from,v=>from=v],[t('إلى','To'),to,v=>to=v]]){const l=el(form,'label',label);const i=el(l,'input');i.type='date';i.value=value;i.onchange=()=>set(i.value);}
+btn(form,t('عرض التقرير','Load report'),refreshReport,busy);
+if(busy)el(summary,'p',t('جاري التحميل…','Loading…'),'hint');else if(reportError)el(summary,'p',validDate()?t('تعذر تحميل التقرير.','Report unavailable.'):t('تاريخ البداية بعد النهاية.','Invalid dates.'),'hint');
+if(stats){const grid=el(summary,'div',undefined,'mk-grid');for(const [label,value] of [[t('العمليات','Cases'),stats.cases],[t('مكتملة','Completed'),stats.completed],[t('أرقام عملاء مختلفة','Distinct customers'),stats.phones],[t('قيمة الخدمات','Service value'),money(stats.total)],[t('عمولات مسجلة','Recorded fees'),money(stats.fee)],[t('عمولات محصلة','Collected fees'),money(stats.collected)]]){const card=el(grid,'div',undefined,'mk-kpi');el(card,'small',label);el(card,'strong',value);}el(summary,'h3',t('مصادر الطلبات','Order sources'));for(const g of stats.groups){const row=el(summary,'div',undefined,'mk-row');row.style.borderInlineStart='4px solid '+(colors[g.key]||'#AAB5C5');el(row,'b',names[g.key]);el(row,'span',g.cases+' · '+t('عملية','cases'));el(row,'span',money(g.fee));}el(summary,'p',t('المصدر المسجل لا يثبت التحويل الإعلاني.','Recorded source is not verified ad attribution.'),'hint');}
+const box=el(root,'section',undefined,'card');el(box,'h2',t('ربط المنصات','Platform connections'));
+for(const [key,name] of [['googleAds','Google Ads'],['youtube','YouTube'],['instagram','Instagram'],['facebook','Facebook'],['snapchat','Snapchat'],['tiktok','TikTok'],['whatsapp','WhatsApp']]){const row=el(box,'div',undefined,'card mk-platform');el(row,'b',name);if(!['googleAds','youtube'].includes(key)){el(row,'p',t('تفويض هذا الرول لم يكتمل بعد.','Role authorization not yet available.'),'hint');continue;}
+const s=connections[key];const labels={pending_authorization:t('بانتظار الربط','Authorization pending'),connected:t('متصل — تقرير متاح','Connected — report available'),configuration_required:t('إعداد السيرفر غير مكتمل','Server configuration required'),unavailable:t('تعذر جلب الحالة','Unavailable')};
+el(row,'p',pending.has(key)?t('جاري الفحص…','Checking…'):labels[s?.status]||t('لم يتم الفحص','Not checked'),'hint');
+btn(row,t('فحص الاتصال','Check connection'),()=>status(key),pending.has(key));btn(row,t('ربط الحساب','Connect account'),()=>connect(key),pending.has(key)||s?.status!=='pending_authorization');
+if(s?.status==='connected'){for(const k of ['spend','impressions','clicks','providerConversions','views','watchMinutes','subscribersGained'])if(typeof s[k]==='number'&&Number.isFinite(s[k]))el(row,'p',k+': '+s[k]+(k==='spend'?' '+(s.currency||''):'') );}}
+}
+document.addEventListener('paw-language-change',render);
+window.showPage=()=>{location.hash='marketing';};location.hash='marketing';render();void refreshReport();void status('googleAds');void status('youtube');
+})();

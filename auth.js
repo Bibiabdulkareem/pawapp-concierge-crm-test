@@ -67,7 +67,7 @@
     if (appLoaded) return;
     appLoaded = true;
     const script = document.createElement('script');
-    script.src = 'finance-entry.js?v=3.24-'+Date.now();
+    script.src = window.PAWAPP_AUTH?.access?.role==='marketing_manager' ? 'marketing-role-workspace.js?v=20261207-1' : 'finance-entry.js?v=3.24-'+Date.now();
     script.async = false;
     script.onerror = () => {
       appLoaded = false;
@@ -249,7 +249,7 @@
         return;
       }
       if(await checked(sb.rpc('is_test_admin'))!==true)throw new Error('Administrator verification required. Please sign out and sign in again.');
-    }else if(['operations','accountant','read_only'].includes(access.role)){
+    }else if(['operations','accountant','read_only','marketing_manager'].includes(access.role)){
       if(await checked(sb.rpc('paw_test_email_stepup_status'))!==true){
         await showStaffEmailVerification(session);
         return;
@@ -257,6 +257,7 @@
     }else{
       throw new Error('Account is not authorized.');
     }
+    if(access.role==='marketing_manager' && await checked(sb.rpc('can_test_manage_marketing'))!==true)throw new Error('Marketing verification required. Please sign out and sign in again.');
     window.PAWAPP_AUTH = {
       client: sb,
       session,
@@ -273,7 +274,12 @@
     if (email) email.textContent = access.email || session.user.email || '';
 
     window.PawI18n?.activateUser(session.user.id);
-    applyRoleUI(access);
+    if(access.role==='marketing_manager'){
+      document.body.dataset.pawRole=access.role;
+      document.querySelector('main.main')?.replaceChildren();
+      document.querySelector('.bottom')?.setAttribute('hidden','');
+      document.querySelectorAll('.fab').forEach(n=>n.hidden=true);
+    }else applyRoleUI(access);
     loadAppOnce();
   }
 

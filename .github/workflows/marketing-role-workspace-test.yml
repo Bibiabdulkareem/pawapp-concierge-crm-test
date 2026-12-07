@@ -2,7 +2,7 @@ name: TEST marketing role workspace isolated browser checks
 on:
   push:
     branches: ["test/marketing-role-workspace-20261207"]
-    paths: ["auth.js", "index.html", "marketing-role-workspace.js", ".github/workflows/marketing-role-workspace-test.yml", "tests/marketing-role-workspace.py"]
+    paths: ["auth.js", "index.html", "marketing-role-workspace.js", ".github/workflows/marketing-role-workspace-test.yml", "tests/marketing-role-workspace.py", "tests/admin-auth-routing.mjs"]
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,7 @@ jobs:
           node --check auth.js
           node --check marketing-role-workspace.js
           node --check finance-entry.js
+          node tests/admin-auth-routing.mjs
       - run: pip install playwright==1.56.0
       - run: python -m playwright install --with-deps chromium
       - run: python tests/marketing-role-workspace.py

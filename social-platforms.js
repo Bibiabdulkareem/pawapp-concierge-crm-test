@@ -377,6 +377,17 @@
       add(node.querySelector('summary'),'small',sourceStatus(key),'hint');
       if(key==='tiktok'){
         add(node,'small',health(key)==='authorized_unverified'?t('التفويض محفوظ في TEST، ولم يُثبت جلب الإحصائيات بعد.','Authorization is stored in TEST; retrieving insights is not yet verified.'):t('حالة التفويض من خدمة TEST، وليست إثبات اتصال بحساب الإعلانات.','Authorization status comes from TEST; it is not proof of ad-account connectivity.'),'hint');
+        const start=add(node,'button',t('ربط حساب TikTok','Connect TikTok account'),'btn soft');
+        start.type='button';start.disabled=fetching||tiktokState?.status!=='ready';start.onclick=async()=>{
+          start.disabled=true;
+          try{
+            const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-tiktok-callback-test',{body:{action:'start'}});
+            const u=new URL(r.data?.url);
+            if(r.error||r.data?.status!=='ready'||u.origin!=='https://business-api.tiktok.com'||u.pathname!=='/portal/auth'||u.username||u.password)throw Error('Not ready');
+            const link=add(node,'a',t('فتح صفحة تفويض TikTok','Open TikTok authorization'),'btn soft');link.href=u.href;link.rel='noreferrer';link.target='_self';
+            window.location.assign(u.href);
+          }catch{add(node,'p',t('تعذر فتح التفويض. افحصي الاتصال أولاً.','Authorization unavailable. Check connection first.'),'hint');}
+        };
         continue;
       }
       if(key==='youtube'||key==='googleAds'){

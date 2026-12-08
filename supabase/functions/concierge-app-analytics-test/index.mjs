@@ -45,12 +45,12 @@ async function jwt(key,header,claims,algorithm){const m=enc(header)+'.'+enc(clai
 export function createHandler(env,fetcher=fetch){
  const request=async(url,init={})=>{const r=await fetcher(url,{...init,redirect:'error',signal:AbortSignal.timeout(10000)});return {status:r.status,body:await r.json().catch(()=>null)};};
  const unavailable=status=>({status});
- async function apple(){try{
-  const pem=env('PAWAPP_TEST_APPLE_PRIVATE_KEY'),kid=env('PAWAPP_TEST_APPLE_KEY_ID'),iss=env('PAWAPP_TEST_APPLE_ISSUER_ID');if(!pem||!kid||!iss)return unavailable('configuration_required');
+ async function apple(){let stage='configuration';try{
+  const pem=env('PAWAPP_TEST_APPLE_PRIVATE_KEY'),kid=env('PAWAPP_TEST_APPLE_KEY_ID'),iss=env('PAWAPP_TEST_APPLE_ISSUER_ID');if(!pem||!kid||!iss)return {status:'configuration_required',stage};stage='private_key_import';
   const key=await crypto.subtle.importKey('pkcs8',der(pem),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
-  const read=async path=>{const now=Math.floor(Date.now()/1000);const token=await jwt(key,{alg:'ES256',kid,typ:'JWT'},{iss,iat:now,exp:now+300,aud:'appstoreconnect-v1',scope:['GET '+decodeURI(path)]},{name:'ECDSA',hash:'SHA-256'});return request('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});};
-  const app=await read('/v1/apps?filter[bundleId]=com.paw.customer');if(app.status!==200)return {status:'provider_error',httpStatus:app.status};const matches=app.body?.data?.filter(x=>x.id==='6474899820'&&x.attributes?.bundleId==='com.paw.customer');if(matches?.length!==1||app.body?.links?.next)return unavailable('app_identity_mismatch');return await appleReadiness(read,'6474899820');
- }catch{return unavailable('unavailable')}}
+  const read=async path=>{stage=path.startsWith('/v1/apps?')?'app_identity':path.startsWith('/v1/apps/')?'report_requests':path.startsWith('/v1/analyticsReportRequests/')?'report_catalog':path.startsWith('/v1/analyticsReports/')?'report_instances':path.startsWith('/v1/analyticsReportInstances/')?'report_segments':'report_unknown';const now=Math.floor(Date.now()/1000);const token=await jwt(key,{alg:'ES256',kid,typ:'JWT'},{iss,iat:now,exp:now+300,aud:'appstoreconnect-v1',scope:['GET '+decodeURI(path)]},{name:'ECDSA',hash:'SHA-256'});return request('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});};
+  const app=await read('/v1/apps?filter[bundleId]=com.paw.customer');if(app.status!==200)return {status:'provider_error',httpStatus:app.status,stage};const matches=app.body?.data?.filter(x=>x.id==='6474899820'&&x.attributes?.bundleId==='com.paw.customer');if(matches?.length!==1||app.body?.links?.next)return {status:'app_identity_mismatch',stage};const result=await appleReadiness(read,'6474899820');return {...result,stage};
+ }catch{return {status:'unavailable',stage}}}
  async function ga(){try{
   const value=env('PAWAPP_TEST_GOOGLE_ANALYTICS_SERVICE_ACCOUNT_JSON');if(!value)return unavailable('configuration_required');const cfg=JSON.parse(value);if(cfg.type!=='service_account'||cfg.project_id!=='pawapp-kw'||cfg.client_email!=='pawapp-crm-analytics@pawapp-kw.iam.gserviceaccount.com'||typeof cfg.private_key!=='string')return unavailable('configuration_mismatch');
   const alg={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},key=await crypto.subtle.importKey('pkcs8',der(cfg.private_key),alg,false,['sign']);const now=Math.floor(Date.now()/1000);
@@ -65,7 +65,7 @@ export function createHandler(env,fetcher=fetch){
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply({ok:false,status:'method'},405);
   const auth=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)||auth.length>8192)return reply({ok:false,status:'unauthorized'},401);
   try{const access=await request(project+'/rest/v1/rpc/can_test_manage_marketing',{method:'POST',headers:{Authorization:auth,apikey:env('SUPABASE_ANON_KEY'),'Content-Type':'application/json'},body:'{}'});if(access.status!==200||access.body!==true)return reply({ok:false,status:'forbidden'},403);}catch{return reply({ok:false,status:'authorization_unavailable'},503)}
-  const [a,g]=await Promise.all([apple(),ga()]);return reply({ok:true,checkedAt:new Date().toISOString(),apple:a,ga:g,android:{status:'not_verified'}});
+  const [a,g]=await Promise.all([apple(),ga()]);console.info('PAWAPP_APP_ANALYTICS_STATUS '+JSON.stringify({appleStatus:a.status,appleStage:a.stage??null,appleHttp:Number.isInteger(a.httpStatus)?a.httpStatus:null,segmentHostStatus:a.segmentHostStatus??null,gaStatus:g.status,gaHttp:Number.isInteger(g.httpStatus)?g.httpStatus:null}));return reply({ok:true,checkedAt:new Date().toISOString(),apple:a,ga:g,android:{status:'not_verified'}});
  };
 }
 

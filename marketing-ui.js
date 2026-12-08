@@ -80,6 +80,10 @@ function render(){
  const tabs=el('div',undefined,'pm-main-tabs',body);tabs.setAttribute('aria-label',tr('أقسام التسويق','Marketing sections'));
  const socialTab=btn(tabs,tr('السوشال ميديا','Social media'),()=>{tab='social';render()},tab==='social');socialTab.setAttribute('aria-pressed',String(tab==='social'));
  const sourceTab=btn(tabs,tr('مصادر الطلبات','Order sources'),()=>{tab='sources';render()},tab==='sources');sourceTab.setAttribute('aria-pressed',String(tab==='sources'));
+ if(window.PAWAPP_AUTH?.access?.role==='admin'&&window.PawAppAnalytics){
+  const appTab=btn(tabs,tr('إحصائيات التطبيق','App analytics'),()=>{tab='apps';render()},tab==='apps');appTab.setAttribute('aria-pressed',String(tab==='apps'));tabs.style.gridTemplateColumns='repeat(3,minmax(0,1fr))';
+  if(tab==='apps'){window.PawAppAnalytics.mount(el('div',undefined,'pm-card',body),tr);return;}
+ }
  if(tab==='social'){platforms(body);return;}
  if(tab==='inbox'&&window.PawWhatsAppInbox){
   const box=section(body,tr('سجل محادثات واتساب','WhatsApp conversation history'));

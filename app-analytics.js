@@ -23,4 +23,7 @@ function draw(host,t){
 function renderAll(){for(const [host,t] of state.views){if(!host.isConnected)state.views.delete(host);else draw(host,t)}}
 async function refresh(force=false){if(!allowed()||state.busy||(!force&&state.at&&Date.now()-state.at<300000))return;state.error=false;state.data=null;state.at=Date.now();state.busy=(async()=>{try{const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-app-analytics-test',{body:{}});if(r.error||r.data?.ok!==true||!Number.isFinite(Date.parse(r.data.checkedAt)))throw Error('report');state.data=r.data;}catch{state.error=true;}finally{state.busy=null;renderAll();}})();renderAll();return state.busy;}
 window.PawAppAnalytics={mount(host,t){if(!allowed()||!host?.isConnected)return;state.views.set(host,t);renderAll();void refresh();}};
+function visible(){return allowed()&&document.visibilityState==='visible'&&Array.from(state.views.keys()).some(host=>host.isConnected&&host.getClientRects().length>0);}
+setInterval(()=>{if(visible())void refresh();},300000);
+document.addEventListener('visibilitychange',()=>{if(visible())void refresh();});
 })();

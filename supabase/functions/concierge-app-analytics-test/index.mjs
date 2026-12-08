@@ -1,3 +1,12 @@
+// Never returns signed URL, credentials, path, or query; never downloads a segment.
+export function segmentHosts(response){
+ if(response?.status!==200||response.body?.links?.next||!Array.isArray(response.body?.data)||response.body.data.length===0||response.body.data.length>30)return {segmentHostStatus:'unavailable'};
+ const hosts=new Set();
+ try{for(const segment of response.body.data){const u=new URL(segment.attributes.url);if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(u.hostname))throw Error('host');hosts.add(u.hostname);}
+ return {segmentHostStatus:'observed_not_approved',segmentHosts:[...hosts].sort()};
+ }catch{return {segmentHostStatus:'invalid'};}
+}
+
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(id);
 const empty=(status,extra={})=>({status,firstTimeDownloads:null,redownloads:null,...extra});
 export async function appleReadiness(read,appId){
@@ -9,8 +18,11 @@ export async function appleReadiness(read,appId){
  const reports=q.rows.filter(x=>x.attributes?.name?.toLowerCase()==='app store downloads standard'&&validId(x.id));
  if(!reports.length)return empty('awaiting_report');if(reports.length!==1)return empty('ambiguous_report');
  q=await list('/v1/analyticsReports/'+reports[0].id+'/instances?filter[granularity]=DAILY&limit=200');if(q.error)return q.error;
- const dates=q.rows.filter(x=>validId(x.id)&&x.attributes?.granularity==='DAILY'&&/^\d{4}-\d{2}-\d{2}$/.test(x.attributes?.processingDate??'')).map(x=>x.attributes.processingDate).sort();
- return dates.length?empty('report_available',{latestProcessingDate:dates.at(-1),instanceCount:dates.length}):empty('awaiting_daily_instance');
+ const daily=q.rows.filter(x=>validId(x.id)&&x.attributes?.granularity==='DAILY'&&/^\d{4}-\d{2}-\d{2}$/.test(x.attributes?.processingDate??'')).sort((a,b)=>b.attributes.processingDate.localeCompare(a.attributes.processingDate));
+ if(!daily.length)return empty('awaiting_daily_instance');
+ const latest=daily[0],base={latestProcessingDate:latest.attributes.processingDate,instanceCount:daily.length};
+ if(daily.filter(x=>x.attributes.processingDate===base.latestProcessingDate).length!==1)return empty('report_available',{...base,segmentHostStatus:'ambiguous_instance'});
+ try{const seg=await read('/v1/analyticsReportInstances/'+latest.id+'/segments?limit=200');return empty('report_available',{...base,...segmentHosts(seg)});}catch{return empty('report_available',{...base,segmentHostStatus:'unavailable'});}
 }
 export const metrics=['activeUsers','newUsers','sessions','engagedSessions','eventCount'];
 export const streams={ios:'12354474373',android:'12354398966'};

@@ -14,7 +14,7 @@ export async function appleReadiness(read,appId){
  let q=await list('/v1/apps/'+appId+'/analyticsReportRequests');if(q.error)return q.error;
  const active=q.rows.filter(x=>x.attributes?.accessType==='ONGOING'&&x.attributes?.stoppedDueToInactivity===false&&validId(x.id));
  if(!active.length)return empty('no_active_request');if(active.length!==1)return empty('ambiguous_report');
- q=await list('/v1/analyticsReportRequests/'+active[0].id+'/reports');if(q.error)return q.error;
+ q=await list('/v1/analyticsReportRequests/'+active[0].id+'/reports?limit=200');if(q.error)return q.error;
  const reports=q.rows.filter(x=>x.attributes?.name?.toLowerCase()==='app store downloads standard'&&validId(x.id));
  if(!reports.length)return empty('awaiting_report');if(reports.length!==1)return empty('ambiguous_report');
  q=await list('/v1/analyticsReports/'+reports[0].id+'/instances?filter[granularity]=DAILY&limit=200');if(q.error)return q.error;

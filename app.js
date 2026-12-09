@@ -1500,6 +1500,10 @@ window.sourceLabel = function(src){
         const status=c.workflow_status==='cancelled'?t('ملغاة','Cancelled'):a.unknownCount?t('سداد غير مؤكد','Payment unconfirmed'):a.unpaid>0n?a.paid>0n?t('دفع جزئي','Partially paid'):t('غير مدفوع','Unpaid'):a.total>0n?t('تم الدفع','Paid'):t('السعر غير محدد','Unpriced');
         node('span',status,'crm-amount '+(c.workflow_status==='cancelled'||a.total===0n?'neutral':a.unknownCount?'review':a.unpaid>0n?(a.paid>0n?'partial':'due'):''),right);
         button(t('فتح العملية','Open booking'),()=>{closeModal('crmProfileModal');window.crmJumpToCase(c.id);},left);
+        const attributionClient=window.PAWAPP_AUTH?.client;
+        if(attributionClient&&window.PawCaseAttribution){
+          window.PawCaseAttribution.mount(left,c,{rpc:(name,args)=>attributionClient.rpc(name,args),role:window.PAWAPP_AUTH?.access?.role,lang:window.PawI18n?.language||'ar'});
+        }
       };
       rows.slice(0,3).forEach(c=>renderRow(c,history));
       if(rows.length>3){const all=node('details',undefined,'',history);node('summary',t('عرض باقي العمليات','Show remaining bookings')+' ('+(rows.length-3)+')','',all);rows.slice(3).forEach(c=>renderRow(c,all));}

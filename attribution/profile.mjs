@@ -1,0 +1,24 @@
+import {validateManual, resolveAttribution} from './attribution.mjs';
+const channels={instagram:['Instagram','Instagram'],facebook:['Facebook','Facebook'],snapchat:['Snapchat','Snapchat'],tiktok:['TikTok','TikTok'],youtube:['YouTube','YouTube'],google:['Google','Google'],whatsapp:['WhatsApp','WhatsApp'],phone:['هاتف','Phone'],referral:['توصية','Referral'],existing:['عميل متكرر','Returning customer'],website:['الموقع','Website'],app:['التطبيق','App'],other:['أخرى','Other'],unknown:['غير معروف','Unknown']};
+const campaigns={concierge:['Concierge','Concierge'],pet_id:['Pet ID','Pet ID'],other:['حملة أخرى','Other campaign'],'':['غير محددة','Not specified']};
+export function labels(lang){const i=lang==='en'?1:0;const map=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,v[i]]));return {channels:map(channels),campaigns:map(campaigns)};}
+export const canEdit=role=>['admin','operations'].includes(role);
+const canView=role=>['admin','operations','accountant','read_only'].includes(role);
+function parseServer(d){if(!d||!Number.isSafeInteger(d.revision)||d.revision<1)throw Error('Invalid attribution response');return {...validateManual({channel:d.channel,campaignType:d.campaign_type}),revision:d.revision};}
+function caseId(id){const n=Number(id);if(!Number.isSafeInteger(n)||n<1)throw Error('Invalid case ID');return n;}
+export async function loadCase(rpc,row){const r=await rpc('test_get_case_marketing_attribution',{p_case_id:caseId(row.id)});if(!r||r.error)throw Error('Attribution read unavailable');return r.data===null?{...resolveAttribution(row),revision:0}:parseServer(r.data);}
+export async function saveCase(rpc,id,values){const a=validateManual(values);if(!Number.isSafeInteger(values.revision)||values.revision<0)throw Error('Invalid revision');const r=await rpc('test_save_case_marketing_attribution',{p_case_id:caseId(id),p_channel:a.channel,p_campaign_type:a.campaignType,p_expected_revision:values.revision});if(!r||r.error)throw Error('Attribution write unavailable');return parseServer(r.data);}
+function el(parent,tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;parent.append(n);return n;}
+export function mount(parent,row,{rpc,role,lang='ar'}={}){
+ if(!canView(role)||typeof rpc!=='function')return null;
+ const t=(ar,en)=>lang==='en'?en:ar;const names=labels(lang),wrap=el(parent,'details');wrap.className='crm-attribution';wrap.dir=lang==='en'?'ltr':'rtl';el(wrap,'summary',t('مصدر العميل والحملة','Customer source & campaign'));const body=el(wrap,'div');body.className='crm-attribution-body';let busy=false,loaded=false;
+ const status=el(body,'p');status.setAttribute('role','status');status.className='hint';const fields=el(body,'div');
+ function draw(data){fields.replaceChildren();const note=el(fields,'p',data.evidence==='legacy_recorded'?t('مصدر مسجل سابقًا؛ لا يثبت إعلانًا مدفوعًا.','Previously recorded; not verified paid attribution.'):data.evidence==='unknown'?t('لا يوجد مصدر مؤكد.','No recorded acquisition source.'):t('مسجل يدويًا؛ ليس تحويلًا إعلانيًا مؤكدًا.','Manually recorded; not verified ad attribution.'));note.className='hint';
+  const field=(name,dict,value)=>{const label=el(fields,'label',name);label.style.display='grid';label.style.gap='4px';const select=el(label,'select');for(const [k,v] of Object.entries(dict)){const o=el(select,'option',v);o.value=k;}select.value=value??'';select.disabled=!canEdit(role);return select;};
+  const channel=field(t('مصدر العميل','Customer source'),names.channels,data.channel),campaign=field(t('نوع الحملة','Campaign type'),names.campaigns,data.campaignType);
+  if(canEdit(role)){const save=el(fields,'button',t('حفظ المصدر والحملة','Save source and campaign'));save.className='btn soft';save.type='button';save.onclick=async()=>{if(busy)return;busy=true;save.disabled=true;channel.disabled=true;campaign.disabled=true;status.textContent=t('جاري الحفظ…','Saving…');try{const result=await saveCase(rpc,row.id,{channel:channel.value,campaignType:campaign.value||null,revision:data.revision});draw(result);status.textContent=t('تم حفظ المصدر والحملة.','Source and campaign saved.');}catch{status.textContent=t('تعذر الحفظ. أعيدي فتح القسم لتحديث البيانات.','Save failed. Reopen the section to refresh.');loaded=false;}finally{busy=false;save.disabled=false;channel.disabled=false;campaign.disabled=false;}};}
+ }
+ async function load(){if(busy||loaded||!wrap.open)return;busy=true;status.textContent=t('جاري التحميل…','Loading…');fields.replaceChildren();try{const data=await loadCase(rpc,row);draw(data);status.textContent='';loaded=true;}catch{status.textContent=t('تعذر قراءة المصدر. أغلقي القسم وافتحيه مرة أخرى.','Source unavailable. Close and reopen to retry.');}finally{busy=false;}}
+ wrap.addEventListener('toggle',load);return wrap;
+}
+if(typeof window!=='undefined')window.PawCaseAttribution={mount};

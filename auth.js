@@ -67,7 +67,7 @@
     if (appLoaded) return;
     appLoaded = true;
     const script = document.createElement('script');
-    script.src = window.PAWAPP_AUTH?.access?.role==='marketing_manager' ? 'marketing-role-workspace.js?v=20261208-appanalytics1' : 'finance-entry.js?v=3.24-'+Date.now();
+    script.src = window.PAWAPP_AUTH?.access?.role==='marketing_manager' ? 'marketing-role-workspace.js?v=20261209-campaign1' : 'finance-entry.js?v=3.24-'+Date.now();
     script.async = false;
     script.onerror = () => {
       appLoaded = false;

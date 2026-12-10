@@ -446,7 +446,7 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
   <div class="section" style="margin-top:0"><h2><!--paw-i18n-->4. معلومات العملية</h2></div>
   <div class="grid2">
     <div class="field"><label><!--paw-i18n-->الموظف المسؤول *</label><select id="cStaff"></select></div>
-    <div class="field"><label><!--paw-i18n-->مصدر الطلب</label><select id="cSource"><option value="manual_test"><!--paw-i18n-->إدخال داخلي</option><option value="whatsapp_quick"><!--paw-i18n-->واتساب</option><option value="phone_call"><!--paw-i18n-->مكالمة</option><option value="instagram">Instagram</option><option value="referral"><!--paw-i18n-->تحويل / توصية</option></select></div>
+    <div class="field"><label><!--paw-i18n-->مصدر الطلب</label><select id="cSource"><option value="manual_test"><!--paw-i18n-->إدخال داخلي</option><option value="whatsapp_quick"><!--paw-i18n-->واتساب</option><option value="phone_call"><!--paw-i18n-->مكالمة</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="facebook">Facebook</option><option value="snapchat">Snapchat</option><option value="youtube">YouTube</option><option value="google">Google</option><option value="referral"><!--paw-i18n-->تحويل / توصية</option></select></div>
     <div class="field"><label><!--paw-i18n-->موعد العميل</label><input id="cAppointmentAt" type="datetime-local"><div class="hint"><!--paw-i18n-->إذا فيه موعد، يظهر تلقائيًا في المتابعة.</div></div>
   </div>
 
@@ -858,7 +858,7 @@ window.PawProviderAffiliations=(function(){
 <script src="i18n.js?v=3"></script>
 <script src="staff-email-verification.js?v=20261201-1"></script>
 <script src="app-analytics.js?v=20261209-7"></script>
-<script src="campaign-report-tracking.js?v=20261210-1"></script>
+<!-- Optional campaign attribution report deferred; operational source and provider reports remain separate. -->
 <script src="auth.js?v=20261209-campaign2"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="bulk-import.js?v=20261021-diagnostic7"></script>

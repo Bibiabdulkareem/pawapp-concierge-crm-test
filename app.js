@@ -574,9 +574,10 @@ window.sourceLabel = function(src){
         phone_call:'مكالمة',
         manual_test:'إدخال داخلي',
         instagram:'Instagram',
+        tiktok:'TikTok',facebook:'Facebook',snapchat:'Snapchat',youtube:'YouTube',google:'Google',historical_excel:'Excel',manual:'إدخال داخلي',whatsapp:'واتساب',
         referral:'تحويل / توصية'
       };
-      return map[src]||'غير محدد';
+      return map[String(src??'').trim().toLowerCase()]||'غير محدد';
     };
 
     window.editProviderChanged = function(){
@@ -1050,11 +1051,11 @@ window.sourceLabel = function(src){
     let crmPage=1,crmSourceFilter='all',crmLastQuery='';
     function crmSourceKey(value){
       const raw=String(value||'').trim().toLowerCase().replace(/[ _-]+/g,'');
-      const map={whatsapp:'whatsapp',whatsappquick:'whatsapp','واتساب':'whatsapp','واتسآب':'whatsapp',instagram:'instagram','انستقرام':'instagram','إنستغرام':'instagram',facebook:'facebook','فيسبوك':'facebook',tiktok:'tiktok','تيكتوك':'tiktok',snapchat:'snapchat',call:'call',phone:'call',phonecall:'call','استشارههاتفيه':'call','استشارةهاتفية':'call',referral:'referral','توصية':'referral',direct:'direct',walkin:'direct',existingcustomer:'existing',google:'google',bookingform:'booking',bookingformtest:'booking',petinformationform:'petform'};
+      const map={whatsapp:'whatsapp',whatsappquick:'whatsapp','واتساب':'whatsapp','واتسآب':'whatsapp',instagram:'instagram','انستقرام':'instagram','إنستغرام':'instagram',facebook:'facebook','فيسبوك':'facebook',tiktok:'tiktok','تيكتوك':'tiktok',snapchat:'snapchat',call:'call',phone:'call',phonecall:'call','استشارههاتفيه':'call','استشارةهاتفية':'call',referral:'referral','توصية':'referral',direct:'direct',walkin:'direct',existingcustomer:'existing',google:'google',bookingform:'booking',bookingformtest:'booking',petinformationform:'petform',historicalexcel:'excel',excel:'excel',manualtest:'manual',manual:'manual',youtube:'youtube'};
       return map[raw]||'unknown';
     }
     function crmSourceLabel(key,t){
-      const labels={whatsapp:['واتساب','WhatsApp'],instagram:['إنستغرام','Instagram'],facebook:['فيسبوك','Facebook'],tiktok:['تيك توك','TikTok'],snapchat:['سناب شات','Snapchat'],call:['اتصال','Call'],referral:['توصية','Referral'],direct:['مباشر','Direct'],existing:['عميل سابق','Existing customer'],google:['Google','Google'],booking:['نموذج حجز','Booking form'],petform:['نموذج بيانات','Pet form'],unknown:['غير محدد','Unknown']};
+      const labels={whatsapp:['واتساب','WhatsApp'],instagram:['إنستغرام','Instagram'],facebook:['فيسبوك','Facebook'],tiktok:['تيك توك','TikTok'],snapchat:['سناب شات','Snapchat'],call:['اتصال','Call'],referral:['توصية','Referral'],direct:['مباشر','Direct'],existing:['عميل سابق','Existing customer'],google:['Google','Google'],booking:['نموذج حجز','Booking form'],petform:['نموذج بيانات','Pet form'],excel:['Excel','Excel'],manual:['إدخال داخلي','Internal entry'],youtube:['YouTube','YouTube'],unknown:['غير محدد','Unknown']};
       return t(...(labels[key]||labels.unknown));
     }
     function crmChronology(rows){return rows.slice().sort((a,b)=>String(b.service_date||'').localeCompare(String(a.service_date||''))||Number(b.id)-Number(a.id));}

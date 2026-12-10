@@ -624,6 +624,17 @@
         request_language:lang
       };
 
+      // Read only allowlisted campaign parameters; do not collect click IDs or personal data.
+      if(window.location.search && window.location.search.length<=8192){
+        try{
+          var linkModule=await import('../attribution/campaign-link.mjs?v=20261210-1');
+          var tracking=linkModule.campaignFromSearch(window.location.search);
+          if(tracking) payload.tracking=tracking;
+        }catch(_){
+          console.warn('Campaign link unavailable; saving booking without tracking');
+        }
+      }
+
       var saveRes=await fetch('https://fccvnotgsmxirhztveai.supabase.co/functions/v1/crm-test-booking',{
         method:'POST',
         headers:{'Content-Type':'application/json'},

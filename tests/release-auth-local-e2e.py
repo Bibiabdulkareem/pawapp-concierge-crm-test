@@ -142,6 +142,27 @@ try:
     qa_month=qa_day[:7]
     fixture+="\nUPDATE public.test_cases SET service_date='"+qa_day+"',workflow_status='appointment_completed',fee_type='fixed',fee_value=10.125,client_paid=false,client_paid_to='pawapp' WHERE id=100001;\n"
     psql(fixture)
+    # Restore the existing LIVE *function contract*, not any LIVE records.
+    # The synthetic schema previously had only a stub role function; the
+    # read-only snapshot was missing. The release replaces the role function.
+    psql("""CREATE OR REPLACE FUNCTION public.test_finance_snapshot()
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+ AS $function$ BEGIN
+ PERFORM public.test_finance_role(false);
+ RETURN jsonb_build_object('version','finance-v3','as_of',now(),
+ 'cases',coalesce((SELECT jsonb_agg(to_jsonb(c)||jsonb_build_object(
+ 'main_paid_recorded',coalesce((SELECT sum(amount) FROM public.test_client_payments p WHERE p.case_id=c.id AND p.component='main'),0)::text,
+ 'transport_paid_recorded',coalesce((SELECT sum(amount) FROM public.test_client_payments p WHERE p.case_id=c.id AND p.component='transport'),0)::text,
+ 'main_provider_paid',coalesce((SELECT sum(amount) FROM public.test_settlements p WHERE p.case_id=c.id AND p.component='main'),0)::text,
+ 'transport_provider_paid',coalesce((SELECT sum(amount) FROM public.test_settlements p WHERE p.case_id=c.id AND p.component='transport'),0)::text) ORDER BY c.id) FROM public.test_cases c),'[]'::jsonb),
+ 'providers',coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.created_at) FROM public.test_providers p),'[]'::jsonb),
+ 'services',coalesce((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.created_at) FROM public.test_services s),'[]'::jsonb),
+ 'employees',coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.name) FROM public.test_employees e),'[]'::jsonb),
+ 'followups',coalesce((SELECT jsonb_agg(to_jsonb(f) ORDER BY f.followup_at) FROM public.test_followups f),'[]'::jsonb));
+ END $function$;
+ REVOKE ALL ON FUNCTION public.test_finance_snapshot() FROM PUBLIC, anon;
+ GRANT EXECUTE ON FUNCTION public.test_finance_snapshot() TO authenticated;
+ """)
     release=(root/"release-notes/20261214-system-only-release.sql").read_text()
     release=release.replace("\nBEGIN;\n","\nBEGIN;\nSET LOCAL pawapp.release_authorization = '20261214-system-only-v1';\n",1)
     psql(release)
@@ -221,7 +242,18 @@ try:
                     # Full report UI and actual downloads, using only the isolated local DB.
                     if role in ("admin","accountant"):
                         stage="smart report "+role
-                        page.wait_for_function("()=>window.PAW_FINANCE_READY===true",timeout=45000)
+                        st, finance=req(api+"/rest/v1/rpc/test_finance_snapshot",{},anon,token)
+                        check(st==200 and isinstance(finance,dict),"snapshot RPC not available to verified "+role+": HTTP "+str(st))
+                        check(len(finance["cases"])==1 and float(finance["cases"][0]["main_paid_recorded"])==50.125,"synthetic snapshot records incorrect")
+                        print(role+": verified snapshot RPC and recorded partial payment PASS.",flush=True)
+                        page.wait_for_function("()=>window.PAW_FINANCE_READY===true||!!window.PAW_FINANCE_BOOT_ERROR",timeout=45000)
+                        error=page.evaluate("()=>window.PAW_FINANCE_BOOT_ERROR||''")
+                        if error:
+                            safe_error=str(error)
+                            if re.search(r"password|token|secret|eyJ|https?://|sb_",safe_error,re.I):
+                                safe_error="[redacted boot error]"
+                            raise RuntimeError("finance boot error: "+safe_error[:300])
+                        check(page.evaluate("()=>window.PAW_FINANCE_READY===true"),"finance not ready")
                         expect(page.locator("#financeBootStatus")).to_have_count(0,timeout=45000)
                         if role=="admin":
                             expect(page.locator("#pawHomeTargetSummary")).to_contain_text("10.125",timeout=15000)

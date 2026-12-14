@@ -45,3 +45,8 @@ jobs:
           python3 release-notes/qa/combine-rehearsal.py
           docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d rehearsal < release-notes/qa/schema-fixture.sql
           docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d rehearsal < /tmp/pawapp-combined-rehearsal.sql
+      - name: Verify exact guarded release on synthetic data
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash release-notes/qa/verify-guarded-release.sh

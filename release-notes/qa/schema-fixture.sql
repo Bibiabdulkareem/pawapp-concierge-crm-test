@@ -298,3 +298,55 @@ INSERT INTO public.test_employee_access(auth_user_id,email,role,is_active) VALUE
 ('10000000-0000-4000-8000-000000000001','qa-admin@example.invalid','admin',true);
 GRANT SELECT ON public.test_employee_access TO authenticated;
 CREATE POLICY fixture_self_access ON public.test_employee_access FOR SELECT TO authenticated USING(auth_user_id=auth.uid());
+
+-- Five remaining original LIVE table contracts (structure only).
+CREATE TABLE public.pet_information_appointment_sync_log (
+ request_id uuid PRIMARY KEY, case_id bigint NOT NULL REFERENCES public.test_cases(id),
+ operation text NOT NULL, actor_email text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ details jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE TABLE public.test_case_cleanup_archive (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz DEFAULT now(),
+ actor_id uuid, case_ids bigint[], snapshot jsonb
+);
+CREATE TABLE public.test_data_backups (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
+ label text NOT NULL, payload jsonb NOT NULL, counts jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE TABLE public.test_referral_import_review (
+ source_key text PRIMARY KEY, sheet_name text NOT NULL, source_row integer NOT NULL,
+ source_data jsonb NOT NULL, match_case_id bigint, review_status text NOT NULL DEFAULT 'needs_review',
+ imported_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.test_whatsapp_events (
+ message_id text PRIMARY KEY, case_id bigint REFERENCES public.test_cases(id) ON DELETE SET NULL,
+ phone text NOT NULL, contact_name text, message_type text NOT NULL DEFAULT 'text',
+ message_text text, received_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.pet_information_appointment_sync_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_case_cleanup_archive ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_data_backups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_referral_import_review ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_whatsapp_events ENABLE ROW LEVEL SECURITY;
+
+-- Synthetic rows only. No real phone numbers, users, records, tokens or amounts imported.
+INSERT INTO public.test_employees(id,name) VALUES ('30000000-0000-4000-8000-000000000001','QA employee');
+INSERT INTO public.test_providers(id,name,provider_type) VALUES ('40000000-0000-4000-8000-000000000001','QA clinic','clinic');
+INSERT INTO public.test_services(id,provider_id,name) VALUES ('50000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','QA service');
+INSERT INTO public.test_cases(id,client_name,client_phone,employee_id,provider_id,service_id,total_amount,pawapp_amount,provider_amount,notes)
+VALUES (100001,'QA client',NULL,'30000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001',100.125,10.125,90.000,'synthetic fixture');
+INSERT INTO public.test_client_payments(case_id,amount) VALUES (100001,50.125);
+INSERT INTO public.test_settlements(case_id,amount) VALUES (100001,10.125);
+INSERT INTO public.test_followups(case_id,followup_at,reason) VALUES (100001,now(),'synthetic followup');
+INSERT INTO public.test_pet_registry(id,customer_phone,pet_name,source_case_id)
+VALUES ('60000000-0000-4000-8000-000000000001','fixture-not-a-phone','QA pet',100001);
+INSERT INTO public.test_pet_case_links(case_id,pet_id) VALUES (100001,'60000000-0000-4000-8000-000000000001');
+INSERT INTO public.test_installment_schedule(case_id,installment_no,due_date,amount) VALUES (100001,1,CURRENT_DATE,50.000);
+INSERT INTO public.test_provider_period_settlements(provider_id,period_from,period_to,direction,amount,case_ids,method,paid_at,approved_by)
+VALUES ('40000000-0000-4000-8000-000000000001',CURRENT_DATE,CURRENT_DATE,'provider_to_pawapp',10.125,ARRAY[100001]::bigint[],'fixture',CURRENT_DATE,'10000000-0000-4000-8000-000000000001');
+INSERT INTO public.test_finance_events(request_id,case_id,component,action,amount,actor_id,payload)
+VALUES ('70000000-0000-4000-8000-000000000001',100001,'main','fixture',50.125,'10000000-0000-4000-8000-000000000001','{}'::jsonb);
+INSERT INTO public.pet_information_appointment_sync_log(request_id,case_id,operation,actor_email)
+VALUES ('80000000-0000-4000-8000-000000000001',100001,'fixture','qa@example.invalid');
+INSERT INTO public.test_data_backups(label,payload) VALUES ('synthetic','{}'::jsonb);
+INSERT INTO public.test_whatsapp_events(message_id,case_id,phone,message_text) VALUES ('fixture-message',100001,'fixture-not-a-phone','synthetic message');

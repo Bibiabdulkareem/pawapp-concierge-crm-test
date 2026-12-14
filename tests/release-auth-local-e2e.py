@@ -94,7 +94,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=None
 try:
-    run(["git","diff","--exit-code","c93bd599396e84dd7892fdee5d154d26c4cf644f","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
+    run(["git","diff","--exit-code","8f9644734b5031a527c0aade97809f2de6410877","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
     stage="init compatible CLI"
     run([cli,"init","--help"]);run([cli,"init"])
     print("Compatible CLI initialized; config exists:",(local/"supabase/config.toml").is_file(),flush=True)
@@ -135,12 +135,15 @@ try:
     check(n==1,"fixture Auth insert not removed")
     fixture=fixture.replace("10000000-0000-4000-8000-000000000001",users["admin"][2]).replace("qa-admin@example.invalid",users["admin"][0])
     fixture+="\nGRANT SELECT ON public.test_cases TO authenticated;\nCREATE POLICY qa_fixture_case_read ON public.test_cases FOR SELECT TO authenticated USING (auth.uid() IS NOT NULL);\n"
-    # Only the pre-existing synthetic case; fixed share makes the expected result independent.
+    # Reproduce the legacy LIVE mismatch with synthetic cases only: paid/new and completed/partial.
     from datetime import datetime
     from zoneinfo import ZoneInfo
     qa_day=datetime.now(ZoneInfo("Asia/Kuwait")).date().isoformat()
     qa_month=qa_day[:7]
-    fixture+="\nUPDATE public.test_cases SET service_date='"+qa_day+"',workflow_status='appointment_completed',fee_type='fixed',fee_value=10.125,client_paid=false,client_paid_to='pawapp' WHERE id=100001;\n"
+    fixture+="\nUPDATE public.test_cases SET service_date='"+qa_day+"',workflow_status='new_request',fee_type='fixed',fee_value=10.125,client_paid=true,client_paid_to='pawapp' WHERE id=100001;\n"
+    fixture+="UPDATE public.test_client_payments SET amount=100.125 WHERE case_id=100001 AND component='main';\n"
+    fixture+="INSERT INTO public.test_cases(id,service_date,client_name,provider_id,service_id,employee_id,service_name,fee_type,fee_value,total_amount,pawapp_amount,provider_amount,client_paid,client_paid_to,workflow_status) SELECT 100002,service_date,'QA partial payment',provider_id,service_id,employee_id,service_name,'fixed',15.000,75.000,15.000,60.000,false,'pawapp','appointment_completed' FROM public.test_cases WHERE id=100001;\n"
+    fixture+="INSERT INTO public.test_client_payments(case_id,component,amount) VALUES (100002,'main',20.000);\n"
     psql(fixture)
     # Restore the existing LIVE *function contract*, not any LIVE records.
     # The synthetic schema previously had only a stub role function; the
@@ -232,7 +235,7 @@ try:
                     st,v=req(api+"/rest/v1/rpc/can_test_manage_marketing",{},anon,token)
                     check(st==200 and v==(role in ("admin","marketing_manager")),"marketing permissions mismatch")
                     st,v=req(api+"/rest/v1/test_cases?select=id",key=anon,token=token)
-                    check(st==200 and len(v)==(0 if role=="marketing_manager" else 1),"case visibility mismatch")
+                    check(st==200 and len(v)==(0 if role=="marketing_manager" else 2),"case visibility mismatch")
                     for write in (False,True):
                         st,v=req(api+"/rest/v1/rpc/test_finance_role",{"p_write":write},anon,token)
                         allowed=role in ("admin","operations") if write else role!="marketing_manager"
@@ -244,8 +247,10 @@ try:
                         stage="smart report "+role
                         st, finance=req(api+"/rest/v1/rpc/test_finance_snapshot",{},anon,token)
                         check(st==200 and isinstance(finance,dict),"snapshot RPC not available to verified "+role+": HTTP "+str(st))
-                        check(len(finance["cases"])==1 and float(finance["cases"][0]["main_paid_recorded"])==50.125,"synthetic snapshot records incorrect")
-                        print(role+": verified snapshot RPC and recorded partial payment PASS.",flush=True)
+                        case_map={int(c["id"]):c for c in finance["cases"]}
+                        check(len(case_map)==2 and float(case_map[100001]["main_paid_recorded"])==100.125 and float(case_map[100002]["main_paid_recorded"])==20.0,"synthetic snapshot records incorrect")
+                        check(case_map[100001]["workflow_status"]=="new_request" and case_map[100002]["workflow_status"]=="appointment_completed","synthetic workflow fixture incorrect")
+                        print(role+": verified snapshot RPC: paid/new and completed/partial fixtures PASS.",flush=True)
                         page.wait_for_function("()=>window.PAW_FINANCE_READY===true||!!window.PAW_FINANCE_BOOT_ERROR",timeout=45000)
                         error=page.evaluate("()=>window.PAW_FINANCE_BOOT_ERROR||''")
                         if error:
@@ -259,6 +264,12 @@ try:
                             expect(page.locator("#pawHomeTargetSummary")).to_contain_text("10.125",timeout=15000)
                             expect(page.locator("#pawHomeTargetSummary")).to_contain_text("20.2%")
                         page.locator('[data-p="reports"]').click()
+                        page.locator("#pawAccountMonth").fill(qa_month)
+                        page.evaluate("()=>window.pawAccountantRender()")
+                        expect(page.locator("#pawAccountCards")).to_contain_text("100.125",timeout=20000)
+                        expect(page.locator("#pawAccountCards")).to_contain_text("10.125")
+                        check(page.locator("#pawAccountCards .stat b").first.inner_text().strip()=="1","accountant paid case count mismatch")
+                        print(role+": official accountant paid-scope total matches synthetic expected control PASS.",flush=True)
                         expect(page.locator('[data-sr-tab="smart"]')).to_be_visible(timeout=20000)
                         page.locator('[data-sr-tab="smart"]').click()
                         expect(page.locator("#srExcel")).to_be_visible(timeout=20000)
@@ -270,7 +281,7 @@ try:
                             expect(page.locator("#srMonth")).to_have_value(qa_month)
                             expect(page.locator("#pawSmartReport .sr-kpi").nth(0)).to_contain_text("100.125")
                             expect(page.locator("#pawSmartReport .sr-kpi").nth(1)).to_contain_text("10.125")
-                            expect(page.locator("#pawSmartReport .sr-kpi").nth(2)).to_contain_text("0.000")
+                            expect(page.locator("#pawSmartReport .sr-kpi").nth(2)).to_contain_text("10.125")
                             expect(page.locator("#pawSmartReport .sr-target")).to_contain_text("20.2%")
                             # Actual SheetJS download, read back the workbook independently.
                             import base64
@@ -279,13 +290,14 @@ try:
                             check(dl.value.suggested_filename=="PawApp-Executive-LIVE-"+qa_month+".xlsx","wrong workbook filename or scope")
                             data=pathlib.Path(dl.value.path()).read_bytes()
                             check(data.startswith(b"PK"),"not an XLSX zip")
-                            wb=page.evaluate("""b64=>{const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const w=XLSX.read(bytes,{type:'array',cellNF:true});const s=w.Sheets[w.SheetNames[0]];const cell=k=>({v:s[k]?.v??null,z:s[k]?.z??null,t:s[k]?.t??null});return {n:w.SheetNames.length,cells:Object.fromEntries(['B4','B5','B6','B7','B8','B9','B10','B11'].map(k=>[k,cell(k)]))}}""",base64.b64encode(data).decode())
+                            wb=page.evaluate("""b64=>{const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const w=XLSX.read(bytes,{type:'array',cellNF:true});const s=w.Sheets[w.SheetNames[0]];const cell=k=>({v:s[k]?.v??null,z:s[k]?.z??null,t:s[k]?.t??null});return {n:w.SheetNames.length,cells:Object.fromEntries(['B4','B5','B6','B7','B8','B9','B10','B11','B12','B13','B22'].map(k=>[k,cell(k)]))}}""",base64.b64encode(data).decode())
                             check(wb["n"]==5,"missing workbook tabs")
-                            for cell,amount in (("B4",100.125),("B5",10.125),("B6",0),("B7",10.125),("B8",50),("B10",39.875)):
+                            for cell,amount in (("B4",100.125),("B5",10.125),("B6",10.125),("B7",0),("B8",50),("B10",39.875)):
                                 v=wb["cells"][cell]
                                 check(v["v"]==amount and v["z"]=="0.000" and v["t"]=="n","wrong numeric value or KWD format "+cell)
                             check(abs(wb["cells"]["B9"]["v"]-.202)<1e-9 and wb["cells"]["B9"]["z"]=="0.0%","wrong target percentage format")
-                            check(wb["cells"]["B11"]["v"]==1,"wrong case count")
+                            check(wb["cells"]["B11"]["v"]==2 and wb["cells"]["B12"]["v"]==1 and wb["cells"]["B13"]["v"]==1,"workflow counts changed by financial scope")
+                            check(wb["cells"]["B22"]["v"]==1,"wrong paid case count")
                             with page.expect_popup(timeout=15000) as pp:
                                 page.locator("#srPdf").click()
                             pop=pp.value

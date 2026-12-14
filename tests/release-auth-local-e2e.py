@@ -94,7 +94,12 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=None
 try:
-    run(["git","diff","--exit-code","8f9644734b5031a527c0aade97809f2de6410877","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
+    run(["git","diff","--exit-code","3410f823d8d79478d61e580e91927235668da8b4","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
+    stage="JavaScript syntax preflight"
+    for name in ("finance-ui.js","accountant-report-v2.js","finance-entry.js","paw-assistant.js"):
+        stage="JavaScript syntax: "+name
+        run(["node","--check",root/"live"/name],root)
+    print("PASS: JavaScript syntax for all four reporting scripts.",flush=True)
     stage="init compatible CLI"
     run([cli,"init","--help"]);run([cli,"init"])
     print("Compatible CLI initialized; config exists:",(local/"supabase/config.toml").is_file(),flush=True)

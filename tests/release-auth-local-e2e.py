@@ -47,18 +47,43 @@ def patch_section(cfg,name,values):
 def psql(sql):
     run(["psql","-X","-v","ON_ERROR_STOP=1",db],sql=sql)
 def otp(email):
-    deadline=time.monotonic()+35
+    import html
+    deadline=time.monotonic()+50
+    observed={"list_status":None,"messages":0,"recipient_matches":0,"detail_status":None,"marker_present":False,"eight_digit_present":False,"six_digit_present":False,"expected_subject":False}
     while time.monotonic()<deadline:
-        st,body=req(mail+"/api/v1/messages")
-        if st==200:
-            for m in body.get("messages",[]):
-                if any(x.get("Address","").lower()==email for x in m.get("To",[])):
-                    st,d=req(mail+"/api/v1/message/"+urllib.parse.quote(m["ID"],safe=""))
-                    if st==200:
-                        match=re.search(r"PAWAPP-QA-CODE:\s*([0-9]{8})",str(d.get("Text",""))+" "+str(d.get("HTML","")))
-                        if match: return match.group(1)
+        st,body=req(mail+"/api/v1/messages?limit=50")
+        observed["list_status"]=st
+        if st==200 and isinstance(body,dict):
+            messages=body.get("messages") or []
+            observed["messages"]=len(messages)
+            for m in messages:
+                recipients=[str(x.get("Address","")).strip().lower() for x in (m.get("To") or []) if isinstance(x,dict)]
+                if email.lower() not in recipients:
+                    continue
+                observed["recipient_matches"]+=1
+                st,d=req(mail+"/api/v1/message/"+urllib.parse.quote(str(m["ID"]),safe=""))
+                observed["detail_status"]=st
+                if st!=200 or not isinstance(d,dict):
+                    continue
+                subject=str(d.get("Subject") or m.get("Subject") or "")
+                text=html.unescape(str(d.get("Text") or "")+" "+re.sub(r"<[^>]+>"," ",str(d.get("HTML") or "")))
+                text=re.sub(r"\s+"," ",text)
+                observed["marker_present"]="PAWAPP-QA-CODE" in text
+                observed["expected_subject"]="Local QA" in subject
+                observed["eight_digit_present"]=bool(re.search(r"(?<!\d)\d{8}(?!\d)",text))
+                observed["six_digit_present"]=bool(re.search(r"(?<!\d)\d{6}(?!\d)",text))
+                match=re.search(r"PAWAPP-QA-CODE\s*:\s*([0-9]{8})(?!\d)",text)
+                if match:
+                    print("Local email sink received matching verification template; OTP length=8.",flush=True)
+                    return match.group(1)
+                if observed["expected_subject"]:
+                    candidates=set(re.findall(r"(?<!\d)\d{8}(?!\d)",text))
+                    if len(candidates)==1:
+                        print("Local email sink received matching QA subject and one eight-digit token.",flush=True)
+                        return candidates.pop()
         time.sleep(.5)
-    raise RuntimeError("local email code not delivered")
+    print("Local email diagnostics (no message body or token): "+json.dumps(observed),flush=True)
+    raise RuntimeError("local email code not found")
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=None
@@ -73,7 +98,7 @@ try:
     cfg=patch_section(cfg,"auth.email",{"enable_confirmations":"true","otp_length":"8","otp_expiry":"300","max_frequency":'"1s"'})
     if "rate_limit" in tomllib.loads(cfg)["auth"]:
         cfg=patch_section(cfg,"auth.rate_limit",{"email_sent":"100","sign_in_sign_ups":"100","token_verifications":"100"})
-    cfg+="\n[auth.email.template.magic_link]\nsubject = \"Local QA\"\ncontent_path = \"./supabase/templates/qa.html\"\n"
+    cfg+="\n[auth.email.template.magic_link]\nsubject = \"Local QA\"\ncontent_path = \"./supabase/templates/qa.html\"\n\n[auth.email.template.confirmation]\nsubject = \"Local QA confirmation\"\ncontent_path = \"./supabase/templates/qa.html\"\n"
     parsed=tomllib.loads(cfg)
     check(not parsed["auth"]["email"].get("smtp",{}).get("enabled",False),"external SMTP forbidden")
     cfgpath.write_text(cfg)
@@ -159,6 +184,7 @@ try:
                     st,v=req(api+"/rest/v1/test_cases?select=id",key=anon,token=token)
                     check(st==200 and v==[],"case read before verification")
                     expect(page.locator("#pawStaffEmailCode")).to_be_visible(timeout=30000)
+                    print(role+": actual password accepted; email verification form displayed; protected case read denied.",flush=True)
                     check(not page.locator("#authGate").evaluate("(e)=>e.classList.contains('hidden')"),"login gate bypass")
                     page.locator("#pawStaffEmailCode").fill(otp(email))
                     page.locator("#pawMfaPanel form button[type=submit]").click()

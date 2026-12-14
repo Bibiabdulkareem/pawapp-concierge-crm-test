@@ -1,0 +1,1 @@
+DRAFT ONLY. Pet ID v15 source adapted for LIVE API only, disabled by default. Exact API base path must be verified from existing developer documentation, not guessed from dashboard URL. Credential in secret store, not Git. Shared server-side rate limiting and runtime verification pending. No LIVE calls or deployment.

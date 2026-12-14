@@ -64,8 +64,11 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 server=None
 try:
     run(["git","diff","--exit-code","de37d3f72b35017c350767c74d1b9fa68448e000","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
+    stage="init compatible CLI"
     run([cli,"init","--help"]);run([cli,"init"])
+    print("Compatible CLI initialized; config exists:",(local/"supabase/config.toml").is_file(),flush=True)
     cfgpath=local/"supabase/config.toml"
+    stage="configure local email capture"
     cfg=patch_section(cfgpath.read_text(),"auth",{"site_url":'"http://127.0.0.1:8765"',"additional_redirect_urls":'["http://127.0.0.1:8765"]'})
     cfg=patch_section(cfg,"auth.email",{"enable_confirmations":"true","otp_length":"8","otp_expiry":"300","max_frequency":'"1s"'})
     if "rate_limit" in tomllib.loads(cfg)["auth"]:

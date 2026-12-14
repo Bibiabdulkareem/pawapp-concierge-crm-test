@@ -1303,15 +1303,15 @@ function srInstall(){
 }
 function srExportData(r){
  const conv=v=>v==null?'':typeof v==='bigint'?Number(F.format(v)):v;
- const rows=srSummary(r),summary={name:t('الملخص','Summary'),rows:[[t('المؤشر','Metric'),t('القيمة (د.ك للمبالغ)','Value (DK for amounts)')],...rows.map(x=>[x[0],conv(x[1])]),[t('المنهجية','Method'),srMethod()]],pctCells:rows.flatMap((x,i)=>x[2]==='pct'?[{r:i+1,c:1}]:[])};
- const tables=srTables(r).map(x=>({name:x.name,rows:[x.header,...x.rows.map(row=>row.map(conv))],pctCells:x.rows.flatMap((row,i)=>(x.pctCols||[]).map(c=>({r:i+1,c})))}));
+ const rows=srSummary(r),summary={name:t('الملخص','Summary'),rows:[[t('المؤشر','Metric'),t('القيمة (د.ك للمبالغ)','Value (DK for amounts)')],...rows.map(x=>[x[0],conv(x[1])]),[t('المنهجية','Method'),srMethod()]],pctCells:rows.flatMap((x,i)=>x[2]==='pct'?[{r:i+1,c:1}]:[]),moneyCells:rows.flatMap((x,i)=>typeof x[1]==='bigint'?[{r:i+1,c:1}]:[])};
+ const tables=srTables(r).map(x=>({name:x.name,rows:[x.header,...x.rows.map(row=>row.map(conv))],pctCells:x.rows.flatMap((row,i)=>(x.pctCols||[]).map(c=>({r:i+1,c}))),moneyCells:x.rows.flatMap((row,i)=>row.flatMap((v,c)=>typeof v==='bigint'?[{r:i+1,c}]:[]))}));
  return [summary,...tables];
 }
 function srExportExcel(){
  if(!srAllowed()||!srLast)return;
  if(!window.XLSX){toast(t('مكتبة Excel غير متاحة.','Excel library unavailable.'));return;}
  const X=window.XLSX,wb=X.utils.book_new();
- for(const sheet of srExportData(srLast)){const ws=X.utils.aoa_to_sheet(sheet.rows);for(const c of sheet.pctCells){const key=X.utils.encode_cell(c);if(ws[key]?.t==='n')ws[key].z='0.0%';}ws['!cols']=sheet.rows[0].map((_,i)=>({wch:i===0?40:22}));X.utils.book_append_sheet(wb,ws,sheet.name.slice(0,31));}
+ for(const sheet of srExportData(srLast)){const ws=X.utils.aoa_to_sheet(sheet.rows);for(const c of sheet.moneyCells){const key=X.utils.encode_cell(c);if(ws[key]?.t==='n')ws[key].z='0.000';}for(const c of sheet.pctCells){const key=X.utils.encode_cell(c);if(ws[key]?.t==='n')ws[key].z='0.0%';}ws['!cols']=sheet.rows[0].map((_,i)=>({wch:i===0?40:22}));X.utils.book_append_sheet(wb,ws,sheet.name.slice(0,31));}
  X.writeFile(wb,'PawApp-Executive-LIVE-'+srFilePeriod(srLast)+'.xlsx');
 }
 function srPrint(){

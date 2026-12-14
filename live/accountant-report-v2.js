@@ -22,6 +22,11 @@ function include(l,m){
  if(c.service_date && String(c.service_date).slice(0,7)===m)return true;
  return m==="2026-10" && isSheetOctober(c);
 }
+// Share the existing, unchanged accounting eligibility rule with read-only analytics.
+window.PawAccountingPaidScope=Object.freeze({
+ include,
+ monthOf:l=>l.raw?.service_date?String(l.raw.service_date).slice(0,7):isSheetOctober(l.raw||{})?"2026-10":null
+});
 function tally(snap,settlements,month){
  const cats=new Map((snap.providers||[]).map(p=>[String(p.id),p.name]));
  const services=new Set((snap.services||[]).map(x=>String(x.provider_id)+"|"+String(x.id)));

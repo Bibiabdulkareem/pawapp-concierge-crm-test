@@ -6,9 +6,9 @@ const t=(ar,en)=>window.PawI18n?.t(ar,en)??ar;
 const e=id=>document.getElementById(id);
 const make=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt)n.textContent=txt;return n;};
 const questions=[
- ['summary','ملخص أداء الشركة هذا الشهر','Company performance summary'],['earned','كم حصة PawApp؟','Earned PawApp share'],
+ ['summary','ملخص أداء الشركة هذا الشهر','Company performance summary'],['earned','كم حصة PawApp؟','Paid-scope PawApp share'],
  ['collected','كم تم تحصيله؟','Collected share'],['target','كم تبقى على الهدف الشهري؟','How far from the monthly target?'],
- ['provider','أكثر شركة تحقق لنا إيرادات','Top provider by earned share'],['services','أكثر خدمة عليها طلب','Most requested service'],['staff','أداء الموظفات','Employee performance'],
+ ['provider','أكثر شركة تحقق لنا إيرادات','Top provider by paid-scope share'],['services','أكثر خدمة عليها طلب','Most requested service'],['staff','أداء الموظفات','Employee performance'],
  ['customers','العملاء الجدد والمتكررون','New and returning customers'],['bookings','كم حجز نحتاج لتحقيق الهدف؟','Bookings needed to reach target'],['followup','شنو يحتاج متابعة الحين؟','What needs attention now?'],['review','شنو يحتاج مراجعة مالية؟','What needs financial review?']
 ];
 
@@ -80,16 +80,16 @@ function response(key,r){
  const empty=r.stats.total===0?t('لا توجد عمليات مسجلة في الفترة المحددة.','No recorded cases in the selected period.'):'';
  let lines=[];
  switch(key){
- case 'summary':lines=[t('العمليات: ','Cases: ')+r.stats.total,t('المكتملة: ','Completed: ')+r.stats.completed,t('قيمة الخدمات المكتملة: ','Completed service value: ')+money(r.total.total),t('حصة PawApp المكتسبة: ','Earned share: ')+money(r.total.paw),t('المحصّلة: ','Collected: ')+money(r.total.pawCollected),t('المتبقي للهدف: ','Target gap: ')+(r.target?money(r.target.remaining):'—'),t('أعلى مقدم خدمة: ','Top provider: ')+(top&&top.paw>0n?(top.name||t('غير محدد','Unspecified')):'—'),t('العملاء الجدد: ','New recorded customers: ')+r.stats.fresh.size,t('العملاء المتكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات تحتاج مراجعة: ','Cases requiring review: ')+r.issues];break;
+ case 'summary':lines=[t('العمليات: ','Cases: ')+r.stats.total,t('المكتملة: ','Completed: ')+r.stats.completed,t('المدفوعة: ','Paid: ')+r.total.caseCount,t('قيمة الخدمات المدفوعة: ','Paid service value: ')+money(r.total.total),t('حصة PawApp من المدفوع: ','Paid-scope share: ')+money(r.total.paw),t('المحصّلة: ','Collected: ')+money(r.total.pawCollected),t('المتبقي للهدف: ','Target gap: ')+(r.target?money(r.target.remaining):'—'),t('أعلى مقدم خدمة: ','Top provider: ')+(top&&top.paw>0n?(top.name||t('غير محدد','Unspecified')):'—'),t('العملاء الجدد: ','New recorded customers: ')+r.stats.fresh.size,t('العملاء المتكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات تحتاج مراجعة: ','Cases requiring review: ')+r.issues];break;
  case 'cases':lines=[t('إجمالي العمليات: ','Total cases: ')+r.stats.total,t('المكتملة: ','Completed: ')+r.stats.completed,t('قيد التنفيذ: ','In progress: ')+r.stats.pending,t('الملغاة: ','Cancelled: ')+r.stats.cancelled];break;
  case 'completed':lines=[t('العمليات المكتملة: ','Completed cases: ')+r.stats.completed];break;
  case 'pending':lines=[t('العمليات قيد التنفيذ: ','Cases in progress: ')+r.stats.pending];break;
  case 'cancelled':lines=[t('العمليات الملغاة: ','Cancelled cases: ')+r.stats.cancelled];break;
- case 'value':lines=[t('إجمالي قيمة الخدمات المكتملة: ','Completed service value: ')+money(r.total.total),t('يشمل حصة مقدم الخدمة وحصة PawApp، وليس صافي الربح.','Includes provider and PawApp shares, not net profit.')];break;
- case 'earned':lines=[t('حصة PawApp المكتسبة: ','Earned PawApp share: ')+money(r.total.paw),t('ليست صافي الربح.','This is not net profit.')];break;
- case 'collected':lines=[t('المحصّل حسب نموذج النظام: ','Collected per system model: ')+money(r.total.pawCollected),t('الحصة المتبقية: ','Remaining share: ')+money(r.remaining)];if(r.excess)lines.push(t('المحصّل يتجاوز المكتسب؛ يلزم مراجعة.','Collected exceeds earned; review needed.'));break;
+ case 'value':lines=[t('إجمالي قيمة الخدمات المدفوعة: ','Paid service value: ')+money(r.total.total),t('يشمل حصة مقدم الخدمة وحصة PawApp، وليس صافي الربح.','Includes provider and PawApp shares, not net profit.')];break;
+ case 'earned':lines=[t('حصة PawApp من المدفوع: ','Paid-scope PawApp share: ')+money(r.total.paw),t('ليست صافي الربح.','This is not net profit.')];break;
+ case 'collected':lines=[t('المحصّل حسب نموذج النظام: ','Collected per system model: ')+money(r.total.pawCollected),t('الحصة المتبقية: ','Remaining share: ')+money(r.remaining)];if(r.excess)lines.push(t('المحصّل يتجاوز حصة المدفوع؛ يلزم مراجعة.','Collected exceeds paid-scope share; review needed.'));break;
  case 'target':lines=r.target?[t('الهدف: ','Target: ')+money(r.goal),t('المتبقي: ','Remaining: ')+money(r.target.remaining),t('نسبة الإنجاز: ','Achievement: ')+(Number.isFinite(r.target.percent)?r.target.percent.toFixed(1)+'%':'—')]: [t('بيانات الهدف غير متاحة.','Target unavailable.')];break;
- case 'provider':lines=top&&top.paw>0n?[top.name||t('غير محدد','Unspecified'),t('الحصة المكتسبة: ','Earned share: ')+money(top.paw),t('العمليات المكتملة: ','Completed cases: ')+top.cases.size]:[none];break;
+ case 'provider':lines=top&&top.paw>0n?[top.name||t('غير محدد','Unspecified'),t('الحصة من المدفوع: ','Paid-scope share: ')+money(top.paw),t('العمليات المدفوعة: ','Paid cases: ')+top.cases.size]:[none];break;
  case 'services':{const svc=r.services?.[0];lines=svc&&svc.cases.size?[svc.name||t('غير محددة','Unspecified'),t('عدد الطلبات غير الملغاة: ','Non-cancelled requests: ')+svc.cases.size,t('المكتملة: ','Completed: ')+svc.completed]:[none];break;}
  case 'staff':lines=r.staff.length?r.staff.map(g=>(g.name||t('غير معيّن','Unassigned'))+' · '+g.completed+' '+t('مكتملة','completed')+' · '+money(g.fee)+' · '+g.followOverdue+' '+t('متابعة متأخرة','overdue')+(r.employeeGoalsAvailable&&g.goal>0n?' · '+api.goalPercent(g.fee,g.goal).toFixed(1)+'% '+t('من الهدف','of target'):'')):[none];break;
  case 'customers':lines=[t('عملاء جدد حسب أول خدمة مسجلة: ','New recorded customers: ')+r.stats.fresh.size,t('عملاء متكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات دون رقم صالح: ','Cases without valid phone: ')+r.stats.unknownPhone];break;

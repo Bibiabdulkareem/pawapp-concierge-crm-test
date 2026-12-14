@@ -175,11 +175,11 @@ async function show(){
 window.pawAccountantRender=show;
 document.addEventListener("paw-language-change",()=>{if(report&&E("reports")?.classList.contains("active")&&!document.querySelector(".modalBg.show"))renderView(report);});
 function safe(v){if(typeof v==="number")return v;const s=String(v??"");return /^\s*[=+@-]/.test(s)?"'"+s:s;}
-function excelSheet(rows){return XLSX.utils.aoa_to_sheet(rows.map(row=>row.map(safe)));}
 window.pawAccountantExportExcel=function(){
+ if(!accountant())return;
  const s=report;
- if(!s||s.month!==E("pawAccountMonth").value)return alert("اعرضي الشهر أولاً");
- if(!window.XLSX)return alert("مكتبة تصدير Excel غير متاحة");
+ if(!s||s.month!==E("pawAccountMonth").value)return alert(t("اعرضي الشهر أولاً","Open the month first"));
+ if(!window.PawReportExport)return alert(t("حدثي الصفحة لإتاحة التصدير","Refresh the page to enable export"));
  const nums=g=>[g.summary.caseCount,...["total","paw","provider","paid","providerPaid","commissionReceived","ours","theirs"].map(k=>number(money(g.summary[k])))];
  const head=["الجهة","العيادة التابعة لها","عدد العمليات المدفوعة","إجمالي الخدمات (د.ك)","حصة باو أب (د.ك)","حصة مقدم الخدمة (د.ك)","تحصيل العملاء المسجل (د.ك)","المحوّل لمقدم الخدمة (د.ك)","عمولة محصلة من الجهة (د.ك)","لباو أب على الشركة (د.ك)","للشركة على باو أب (د.ك)","حالة الاعتماد"].map(x=>t(x));
  const summary=[[t("تقرير محاسب PawApp"),s.month],[t("عمليات مسددة فقط. الحالات المكررة والتجريبية والملغاة غير محتسبة. السجلات بلا تاريخ خدمة مُدرجة حسب فترة الشيت المعلنة.")],head,
@@ -192,11 +192,13 @@ window.pawAccountantExportExcel=function(){
  ];
  const checks=[["العملية","العميل","الجهة","ملاحظة"].map(x=>t(x)),...s.reviews];
  const approvals=[["الجهة","العيادة التابعة لها","الاتجاه","من","إلى","المبلغ د.ك","المرجع","تاريخ الدفع","حالة الاعتماد"].map(x=>t(x)),...s.approved.map(x=>[s.cats.get(String(x.provider_id))||"غير محدد",clinicOf(x.provider_id)||"—",x.direction,x.period_from,x.period_to,number(x.amount),x.reference,x.paid_at,x.status])];
- const wb=XLSX.utils.book_new();
- for(const [name,rows] of [["ملخص الشركات",summary],["العمليات المدفوعة",details],["مراجعة المحاسب",checks],["التسويات المعتمدة",approvals]]){
-    const ws=excelSheet(rows);ws["!cols"]=Array.from({length:Math.max(...rows.map(r=>r.length))},()=>({wch:24}));XLSX.utils.book_append_sheet(wb,ws,t(name));
- }
- XLSX.writeFile(wb,"PawApp-Accounting-"+s.month+".xlsx",{compression:true});
+ const sheets=[
+ {name:t("ملخص الشركات","Company summary"),rows:summary,headerRow:2,totalRow:summary.length-1,mergeNote:true,freezeCols:2,moneyCols:[3,4,5,6,7,8,9,10],statusCol:11,widths:[30,27,17,21,21,21,22,22,21,21,21,36]},
+ {name:t("العمليات المدفوعة","Paid cases"),rows:details,moneyCols:[10,11,12,13,15,16,17,18],widths:[16,15,19,23,30,27,30,19,33,16,20,20,20,20,20,20,20,20,20,42]},
+ {name:t("مراجعة المحاسب","Accountant review"),rows:checks,widths:[16,30,30,65]},
+ {name:t("التسويات المعتمدة","Approved settlements"),rows:approvals,moneyCols:[5],statusCol:8,widths:[30,27,25,17,17,20,25,23,24]}];
+ try{window.PawReportExport.save(window.PawReportExport.workbook(sheets.map(x=>({...x,rows:x.rows.map(r=>r.map(safe))})),window.PawI18n?.language!=="en"),"PawApp-Accounting-"+s.month+".xlsx");}
+ catch(err){console.error("Accounting export failed",err);alert(t("تعذر تنزيل ملف Excel. حاولي مرة أخرى.","Unable to download Excel. Please try again."));}
 };
 function openApproval(g,direction,amount){
  if(!accountant()||g.review||amount<=0n||!report)return;

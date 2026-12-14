@@ -1,0 +1,31 @@
+name: Candidate real local Auth and browser
+on:
+  push:
+    branches: ["qa/live-promotion-draft-20261214"]
+    paths: [".github/workflows/live-auth-browser-rehearsal.yml","tests/release-auth-local-e2e.py"]
+permissions:
+  contents: read
+jobs:
+  local-auth:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/live-promotion-draft-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Real browser and local Auth; synthetic staff only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsSL --retry 2 https://github.com/supabase/cli/releases/download/v3.6.0/supabase_linux_amd64.tar.gz -o "$work/cli.tar.gz"
+          echo "cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327  $work/cli.tar.gz" | sha256sum --check --status
+          tar -xzf "$work/cli.tar.gz" -C "$work" supabase
+          python -m pip install --quiet playwright==1.51.0
+          if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then
+            python -m playwright install --with-deps chromium
+          fi
+          python -u tests/release-auth-local-e2e.py "$work/supabase" "$work"

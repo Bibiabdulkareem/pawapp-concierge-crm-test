@@ -94,12 +94,14 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=None
 try:
-    run(["git","diff","--exit-code","3410f823d8d79478d61e580e91927235668da8b4","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
+    changed=run(["git","diff","--name-only","2b3f86e023aa8686a98832cdcf88bcdd81455ea5","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root).splitlines()
+    check(set(changed)=={"live/report-export.js","live/accountant-report-v2.js","live/finance-ui.js","live/index.html"},"unexpected release changes")
+    print("PASS: only four authorized export-related files changed; SQL and integrations unchanged.",flush=True)
     stage="JavaScript syntax preflight"
-    for name in ("finance-ui.js","accountant-report-v2.js","finance-entry.js","paw-assistant.js"):
+    for name in ("finance-ui.js","accountant-report-v2.js","finance-entry.js","paw-assistant.js","report-export.js"):
         stage="JavaScript syntax: "+name
         run(["node","--check",root/"live"/name],root)
-    print("PASS: JavaScript syntax for all four reporting scripts.",flush=True)
+    print("PASS: JavaScript syntax for all five reporting scripts.",flush=True)
     stage="init compatible CLI"
     run([cli,"init","--help"]);run([cli,"init"])
     print("Compatible CLI initialized; config exists:",(local/"supabase/config.toml").is_file(),flush=True)
@@ -275,6 +277,32 @@ try:
                         expect(page.locator("#pawAccountCards")).to_contain_text("10.125")
                         check(page.locator("#pawAccountCards .stat b").first.inner_text().strip()=="1","accountant paid case count mismatch")
                         print(role+": official accountant paid-scope total matches synthetic expected control PASS.",flush=True)
+                        import zipfile,io,xml.etree.ElementTree as ET
+                        xn={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+                        for lang in ("ar","en"):
+                            stage="accountant export "+role+" "+lang
+                            page.locator("#authUserBar [data-paw-language]").select_option(lang)
+                            with page.expect_download(timeout=20000) as dl:
+                                page.locator("#pawAccountExport").click()
+                            check(dl.value.suggested_filename=="PawApp-Accounting-"+qa_month+".xlsx","wrong accounting workbook filename")
+                            data=pathlib.Path(dl.value.path()).read_bytes()
+                            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                                check(z.testzip() is None,"accounting XLSX corrupt")
+                                doc=ET.fromstring(z.read("xl/workbook.xml"))
+                                check(len(doc.findall(".//s:sheet",xn))==4,"missing accountant tabs")
+                                for i in range(1,5):
+                                    doc=ET.fromstring(z.read("xl/worksheets/sheet"+str(i)+".xml"))
+                                    check(doc.find(".//s:sheetView",xn).get("rightToLeft")==("1" if lang=="ar" else "0"),"accountant RTL mismatch")
+                                    check(doc.find(".//s:pane",xn).get("state")=="frozen","accountant freeze missing")
+                                    check(doc.find("s:autoFilter",xn) is not None,"accountant filter missing")
+                                doc=ET.fromstring(z.read("xl/worksheets/sheet2.xml"))
+                                styles=ET.fromstring(z.read("xl/styles.xml"))
+                                xfs=styles.find("s:cellXfs",xn)
+                                for addr,amount in (("K2",100.125),("L2",10.125)):
+                                    cell=doc.find(".//s:c[@r='"+addr+"']",xn)
+                                    check(cell is not None and float(cell.find("s:v",xn).text)==amount,"accountant amount changed")
+                                    check(xfs[int(cell.get("s"))].get("numFmtId")=="164","accountant amount format missing")
+                            print(role+" "+lang+": accountant XLSX file, four tabs, numeric totals, style, filter, frozen header and direction PASS.",flush=True)
                         expect(page.locator('[data-sr-tab="smart"]')).to_be_visible(timeout=20000)
                         page.locator('[data-sr-tab="smart"]').click()
                         expect(page.locator("#srExcel")).to_be_visible(timeout=20000)
@@ -288,7 +316,7 @@ try:
                             expect(page.locator("#pawSmartReport .sr-kpi").nth(1)).to_contain_text("10.125")
                             expect(page.locator("#pawSmartReport .sr-kpi").nth(2)).to_contain_text("10.125")
                             expect(page.locator("#pawSmartReport .sr-target")).to_contain_text("20.2%")
-                            # Actual SheetJS download, read back the workbook independently.
+                            # Actual styled workbook download, independently read back values with SheetJS and inspect OOXML.
                             import base64
                             with page.expect_download(timeout=20000) as dl:
                                 page.locator("#srExcel").click()
@@ -297,14 +325,34 @@ try:
                             check(data.startswith(b"PK"),"not an XLSX zip")
                             wb=page.evaluate("""b64=>{const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const w=XLSX.read(bytes,{type:'array',cellNF:true});const s=w.Sheets[w.SheetNames[0]];const cell=k=>({v:s[k]?.v??null,z:s[k]?.z??null,t:s[k]?.t??null});return {n:w.SheetNames.length,cells:Object.fromEntries(['B4','B5','B6','B7','B8','B9','B10','B11','B12','B13','B22'].map(k=>[k,cell(k)]))}}""",base64.b64encode(data).decode())
                             check(wb["n"]==5,"missing workbook tabs")
+                            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                                check(z.testzip() is None,"smart XLSX corrupt")
+                                for i in range(1,6):
+                                    doc=ET.fromstring(z.read("xl/worksheets/sheet"+str(i)+".xml"))
+                                    check(doc.find(".//s:sheetView",xn).get("rightToLeft")==("1" if lang=="ar" else "0"),"smart workbook direction mismatch")
+                                    check(doc.find(".//s:pane",xn).get("state")=="frozen","smart freeze missing")
+                                    check((doc.find("s:autoFilter",xn) is not None)==(i>1),"smart filters wrong")
                             for cell,amount in (("B4",100.125),("B5",10.125),("B6",10.125),("B7",0),("B8",50),("B10",39.875)):
                                 v=wb["cells"][cell]
                                 check(v["v"]==amount and v["z"]=="0.000" and v["t"]=="n","wrong numeric value or KWD format "+cell)
                             check(abs(wb["cells"]["B9"]["v"]-.202)<1e-9 and wb["cells"]["B9"]["z"]=="0.0%","wrong target percentage format")
                             check(wb["cells"]["B11"]["v"]==2 and wb["cells"]["B12"]["v"]==1 and wb["cells"]["B13"]["v"]==1,"workflow counts changed by financial scope")
                             check(wb["cells"]["B22"]["v"]==1,"wrong paid case count")
-                            with page.expect_popup(timeout=15000) as pp:
+                            with page.expect_download(timeout=20000) as pdfdl:
                                 page.locator("#srPdf").click()
+                            check(pdfdl.value.suggested_filename=="PawApp-Executive-LIVE-"+qa_month+".pdf","PDF filename or period mismatch")
+                            direct_pdf=pathlib.Path(pdfdl.value.path()).read_bytes()
+                            check(direct_pdf.startswith(b"%PDF-1.4") and len(direct_pdf)>10000 and direct_pdf.endswith(b"%%EOF\n"),"not a complete PDF download")
+                            check(re.search(rb"/Count [1-9][0-9]*",direct_pdf) is not None,"PDF missing pages")
+                            direct_path=work/("direct-"+role+"-"+lang+".pdf");direct_path.write_bytes(direct_pdf)
+                            if shutil.which("pdfinfo"):
+                                info=run(["pdfinfo",direct_path],where=work)
+                                check(re.search(r"(?m)^Pages:\s+[1-9][0-9]*",info) is not None,"PDF page count invalid")
+                            if shutil.which("pdftoppm"):
+                                run(["pdftoppm","-f","1","-l","1","-scale-to","900","-png",direct_path,work/("direct-"+role+"-"+lang)],where=work)
+                            print(role+" "+lang+": standalone PDF download, filename, PDF structure and page rendering PASS.",flush=True)
+                            with page.expect_popup(timeout=15000) as pp:
+                                page.locator("#srPrint").click()
                             pop=pp.value
                             try:
                                 expect(pop.locator("html")).to_have_attribute("dir","rtl" if lang=="ar" else "ltr")

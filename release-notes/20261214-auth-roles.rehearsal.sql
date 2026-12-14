@@ -318,6 +318,102 @@ $function$
 ;
 REVOKE ALL ON FUNCTION paw_security.test_case_attribution_role() FROM PUBLIC, anon, authenticated, service_role;
 
+-- Rehearsal only: derive email policy from the destination's existing eligible admin identities.
+-- No TEST users, policy rows, credentials, role changes, or confirmation overrides are imported.
+-- Existing email OTP proof is still mandatory before privileged access.
+DO $existing_admin_bootstrap$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.test_employee_access a
+    LEFT JOIN auth.users u ON u.id=a.auth_user_id
+    WHERE a.is_active AND a.role='admin' AND a.auth_user_id IS NOT NULL
+      AND (u.id IS NULL OR u.email_confirmed_at IS NULL OR lower(u.email) IS DISTINCT FROM lower(a.email)
+        OR (coalesce(u.phone,'')<>'' AND NOT EXISTS (
+          SELECT 1 FROM auth.mfa_factors f WHERE f.user_id=a.auth_user_id
+            AND f.factor_type::text='totp' AND f.status::text='verified')))
+  ) THEN RAISE EXCEPTION 'Existing linked administrator requires verified identity or MFA review'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.test_employee_access a JOIN auth.users u ON u.id=a.auth_user_id
+    WHERE a.is_active AND a.role='admin' AND u.email_confirmed_at IS NOT NULL
+      AND lower(u.email)=lower(a.email)
+      AND (coalesce(u.phone,'')='' OR EXISTS (
+        SELECT 1 FROM auth.mfa_factors f WHERE f.user_id=a.auth_user_id
+          AND f.factor_type::text='totp' AND f.status::text='verified'))
+  ) THEN RAISE EXCEPTION 'No eligible existing administrator; stop before activation'; END IF;
+END;
+$existing_admin_bootstrap$;
+INSERT INTO paw_security.admin_auth_policy(user_id,method)
+SELECT DISTINCT a.auth_user_id,'email'
+FROM public.test_employee_access a JOIN auth.users u ON u.id=a.auth_user_id
+WHERE a.is_active AND a.role='admin' AND u.email_confirmed_at IS NOT NULL
+  AND lower(u.email)=lower(a.email) AND coalesce(u.phone,'')=''
+  AND NOT EXISTS (SELECT 1 FROM auth.mfa_factors f WHERE f.user_id=a.auth_user_id
+    AND f.factor_type::text='totp' AND f.status::text='verified')
+ON CONFLICT(user_id) DO NOTHING;
+-- Existing unlinked admin rows are preserved, never auto-confirmed or assigned by this migration.
+-- Resolve their approved secure enrollment path before production activation.
+
+-- Replace legacy permissive signup/link hooks with reviewed TEST source.
+CREATE OR REPLACE FUNCTION public.confirm_preapproved_test_user()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.test_employee_access a
+    WHERE lower(a.email)=lower(NEW.email) AND a.is_active
+      AND a.auth_user_id IS NULL AND a.role IN ('operations','accountant','read_only')
+  ) THEN
+    NEW.email_confirmed_at := coalesce(NEW.email_confirmed_at, now());
+    NEW.confirmed_at := coalesce(NEW.confirmed_at, now());
+  END IF;
+  RETURN NEW;
+END;
+$function$
+;
+REVOKE ALL ON FUNCTION public.confirm_preapproved_test_user() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.confirm_preapproved_test_user() TO "service_role";
+
+CREATE OR REPLACE FUNCTION public.is_test_email_preapproved(p_email text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+SELECT EXISTS (
+  SELECT 1 FROM public.test_employee_access
+  WHERE lower(email)=lower(trim(p_email)) AND is_active AND auth_user_id IS NULL
+  AND role IN ('operations','accountant','read_only')
+);
+$function$
+;
+REVOKE ALL ON FUNCTION public.is_test_email_preapproved(p_email text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.is_test_email_preapproved(p_email text) TO "anon";
+GRANT EXECUTE ON FUNCTION public.is_test_email_preapproved(p_email text) TO "authenticated";
+GRANT EXECUTE ON FUNCTION public.is_test_email_preapproved(p_email text) TO "service_role";
+
+CREATE OR REPLACE FUNCTION public.link_test_employee_access_user()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+  UPDATE public.test_employee_access
+  SET auth_user_id=NEW.id, updated_at=now()
+  WHERE lower(email)=lower(NEW.email) AND is_active
+    AND role IN ('operations','accountant','read_only','marketing_manager')
+    AND (auth_user_id IS NULL OR auth_user_id=NEW.id);
+  RETURN NEW;
+END;
+$function$
+;
+REVOKE ALL ON FUNCTION public.link_test_employee_access_user() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.link_test_employee_access_user() TO "service_role";
+
+
 CREATE TRIGGER trg_paw_test_verified_admin_promotion
  BEFORE INSERT OR UPDATE ON public.test_employee_access
  FOR EACH ROW EXECUTE FUNCTION paw_security.require_verified_staff_for_admin();

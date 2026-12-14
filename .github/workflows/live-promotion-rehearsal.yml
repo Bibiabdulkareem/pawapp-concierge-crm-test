@@ -50,3 +50,8 @@ jobs:
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: bash release-notes/qa/verify-guarded-release.sh
+      - name: Verify all staff roles with synthetic password and OTP sessions
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d rehearsal < release-notes/qa/staff-role-final.sql

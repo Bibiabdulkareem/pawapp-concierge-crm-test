@@ -1,0 +1,47 @@
+name: Isolated LIVE promotion rehearsal (synthetic only)
+on:
+  push:
+    branches: ["qa/live-promotion-draft-20261214"]
+    paths:
+      - ".github/workflows/live-promotion-rehearsal.yml"
+      - "release-notes/qa/**"
+      - "release-notes/*.rehearsal.sql"
+      - "release-notes/edge-functions/**"
+      - "live/**"
+permissions:
+  contents: read
+jobs:
+  offline-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: rehearsal
+          POSTGRES_PASSWORD: disposable-fixture-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rehearsal"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Parse exact staged JavaScript (no execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          find live release-notes/edge-functions -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | while IFS= read -r -d '' f; do
+            node --check "$f"
+          done
+      - name: Run combined rollback rehearsal on disposable database
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 release-notes/qa/combine-rehearsal.py
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d rehearsal < release-notes/qa/schema-fixture.sql
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d rehearsal < /tmp/pawapp-combined-rehearsal.sql

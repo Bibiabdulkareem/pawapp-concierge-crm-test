@@ -1463,9 +1463,9 @@ BEGIN
  IF EXISTS (SELECT 1 FROM paw_security.email_stepup) THEN
    RAISE EXCEPTION 'Authentication sessions must not be imported';
  END IF;
- IF EXISTS (SELECT 1 FROM paw_security.admin_auth_policy p LEFT JOIN public.test_employee_access a
-       ON a.auth_user_id=p.user_id AND a.is_active AND a.role='admin'
-       WHERE a.auth_user_id IS NULL) THEN
+ IF EXISTS (SELECT 1 FROM paw_security.admin_auth_policy p LEFT JOIN public.test_employee_access staff
+       ON staff.auth_user_id=p.user_id AND staff.is_active AND staff.role='admin'
+       WHERE staff.auth_user_id IS NULL) THEN
    RAISE EXCEPTION 'Admin policy is not derived from existing active account';
  END IF;
  IF has_function_privilege('anon','public.test_google_connection_get(text)','EXECUTE')

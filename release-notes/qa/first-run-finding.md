@@ -1,0 +1,1 @@
+QA run 49315806237 failed on pre-existing unexpected closing parenthesis in live/bulk-import.js line 60; baseline and candidate had identical blob. One redundant parenthesis removed. No changes to import eligibility, financial logic or writes. Rerun required to confirm. SQL rehearsal was skipped by first run. No production changes.

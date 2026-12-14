@@ -76,11 +76,17 @@ def otp(email):
                 if match:
                     print("Local email sink received matching verification template; OTP length=8.",flush=True)
                     return match.group(1)
-                if observed["expected_subject"]:
-                    candidates=set(re.findall(r"(?<!\d)\d{8}(?!\d)",text))
+                # Local Auth may use its default email instead of our subject/template.
+                # The message is from a fresh, isolated capture inbox addressed to
+                # this synthetic account. Strip URLs before extracting a standalone
+                # eight-digit code. The actual Auth API must still verify it.
+                if sum(any(str(a.get('Address','')).strip().lower()==email.lower() for a in (m2.get('To') or []) if isinstance(a,dict)) for m2 in messages)==1 or observed["expected_subject"]:
+                    plain=re.sub(r'https?://[^\s<>]+',' ',text)
+                    candidates=set(re.findall(r"(?<![A-Za-z0-9])\d{8}(?![A-Za-z0-9])",plain))
                     if len(candidates)==1:
-                        print("Local email sink received matching QA subject and one eight-digit token.",flush=True)
+                        print("Local email sink: unique standalone eight-digit token for the synthetic recipient.",flush=True)
                         return candidates.pop()
+                    observed["standalone_candidates"]=len(candidates)
         time.sleep(.5)
     print("Local email diagnostics (no message body or token): "+json.dumps(observed),flush=True)
     raise RuntimeError("local email code not found")

@@ -94,7 +94,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=None
 try:
-    run(["git","diff","--exit-code","de37d3f72b35017c350767c74d1b9fa68448e000","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
+    run(["git","diff","--exit-code","c93bd599396e84dd7892fdee5d154d26c4cf644f","HEAD","--","live","release-notes/20261214-system-only-release.sql","release-notes/edge-functions"],root)
     stage="init compatible CLI"
     run([cli,"init","--help"]);run([cli,"init"])
     print("Compatible CLI initialized; config exists:",(local/"supabase/config.toml").is_file(),flush=True)
@@ -135,10 +135,19 @@ try:
     check(n==1,"fixture Auth insert not removed")
     fixture=fixture.replace("10000000-0000-4000-8000-000000000001",users["admin"][2]).replace("qa-admin@example.invalid",users["admin"][0])
     fixture+="\nGRANT SELECT ON public.test_cases TO authenticated;\nCREATE POLICY qa_fixture_case_read ON public.test_cases FOR SELECT TO authenticated USING (auth.uid() IS NOT NULL);\n"
+    # Only the pre-existing synthetic case; fixed share makes the expected result independent.
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    qa_day=datetime.now(ZoneInfo("Asia/Kuwait")).date().isoformat()
+    qa_month=qa_day[:7]
+    fixture+="\nUPDATE public.test_cases SET service_date='"+qa_day+"',workflow_status='appointment_completed',fee_type='fixed',fee_value=10.125,client_paid=false,client_paid_to='pawapp' WHERE id=100001;\n"
     psql(fixture)
     release=(root/"release-notes/20261214-system-only-release.sql").read_text()
     release=release.replace("\nBEGIN;\n","\nBEGIN;\nSET LOCAL pawapp.release_authorization = '20261214-system-only-v1';\n",1)
     psql(release)
+    psql("INSERT INTO public.test_monthly_targets(month,amount) VALUES ('"+qa_month+"-01',50.000);")
+    fingerprint_sql="SELECT md5(jsonb_build_array((SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM public.test_cases c),(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM public.test_client_payments p),(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM public.test_settlements s),(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM public.test_provider_period_settlements p),(SELECT jsonb_agg(to_jsonb(t) ORDER BY month) FROM public.test_monthly_targets t))::text);"
+    before_reports=run(["psql","-X","-At","-v","ON_ERROR_STOP=1",db],sql=fingerprint_sql)
     for role in roles[1:]:
         email,_,uid=users[role]
         psql("INSERT INTO public.test_employee_access(auth_user_id,email,role,is_active) VALUES ('"+uid+"','"+email+"','"+role+"',true);")
@@ -209,13 +218,72 @@ try:
                         check((st==200 and v==role) if allowed else st in (401,403),"finance permission mismatch")
                     if role=="marketing_manager":expect(page.locator("#marketingWorkspace")).to_be_visible(timeout=15000)
                     else:page.wait_for_function("()=>window.__pawFinanceBoot===true",timeout=15000)
+                    # Full report UI and actual downloads, using only the isolated local DB.
+                    if role in ("admin","accountant"):
+                        stage="smart report "+role
+                        page.wait_for_function("()=>window.PAW_FINANCE_READY===true",timeout=45000)
+                        expect(page.locator("#financeBootStatus")).to_have_count(0,timeout=45000)
+                        if role=="admin":
+                            expect(page.locator("#pawHomeTargetSummary")).to_contain_text("10.125",timeout=15000)
+                            expect(page.locator("#pawHomeTargetSummary")).to_contain_text("20.2%")
+                        page.locator('[data-p="reports"]').click()
+                        expect(page.locator('[data-sr-tab="smart"]')).to_be_visible(timeout=20000)
+                        page.locator('[data-sr-tab="smart"]').click()
+                        expect(page.locator("#srExcel")).to_be_visible(timeout=20000)
+                        for lang in ("ar","en"):
+                            stage="smart report "+role+" "+lang
+                            page.locator("#authUserBar [data-paw-language]").select_option(lang)
+                            expect(page.locator("html")).to_have_attribute("dir","rtl" if lang=="ar" else "ltr")
+                            expect(page.locator("#pawSmartReport h1")).to_contain_text("التقرير التنفيذي الذكي" if lang=="ar" else "Executive Smart Report")
+                            expect(page.locator("#srMonth")).to_have_value(qa_month)
+                            expect(page.locator("#pawSmartReport .sr-kpi").nth(0)).to_contain_text("100.125")
+                            expect(page.locator("#pawSmartReport .sr-kpi").nth(1)).to_contain_text("10.125")
+                            expect(page.locator("#pawSmartReport .sr-kpi").nth(2)).to_contain_text("0.000")
+                            expect(page.locator("#pawSmartReport .sr-target")).to_contain_text("20.2%")
+                            # Actual SheetJS download, read back the workbook independently.
+                            import base64
+                            with page.expect_download(timeout=20000) as dl:
+                                page.locator("#srExcel").click()
+                            check(dl.value.suggested_filename=="PawApp-Executive-LIVE-"+qa_month+".xlsx","wrong workbook filename or scope")
+                            data=pathlib.Path(dl.value.path()).read_bytes()
+                            check(data.startswith(b"PK"),"not an XLSX zip")
+                            wb=page.evaluate("""b64=>{const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));const w=XLSX.read(bytes,{type:'array',cellNF:true});const s=w.Sheets[w.SheetNames[0]];const cell=k=>({v:s[k]?.v??null,z:s[k]?.z??null,t:s[k]?.t??null});return {n:w.SheetNames.length,cells:Object.fromEntries(['B4','B5','B6','B7','B8','B9','B10','B11'].map(k=>[k,cell(k)]))}}""",base64.b64encode(data).decode())
+                            check(wb["n"]==5,"missing workbook tabs")
+                            for cell,amount in (("B4",100.125),("B5",10.125),("B6",0),("B7",10.125),("B8",50),("B10",39.875)):
+                                v=wb["cells"][cell]
+                                check(v["v"]==amount and v["z"]=="0.000" and v["t"]=="n","wrong numeric value or KWD format "+cell)
+                            check(abs(wb["cells"]["B9"]["v"]-.202)<1e-9 and wb["cells"]["B9"]["z"]=="0.0%","wrong target percentage format")
+                            check(wb["cells"]["B11"]["v"]==1,"wrong case count")
+                            with page.expect_popup(timeout=15000) as pp:
+                                page.locator("#srPdf").click()
+                            pop=pp.value
+                            try:
+                                expect(pop.locator("html")).to_have_attribute("dir","rtl" if lang=="ar" else "ltr")
+                                expect(pop.locator(".sr-kpi").nth(1)).to_contain_text("10.125")
+                                expect(pop.locator(".sr-target")).to_contain_text("20.2%")
+                                pdf=pop.pdf(prefer_css_page_size=True,print_background=True)
+                                check(pdf.startswith(b"%PDF") and len(pdf)>1000,"invalid PDF output")
+                                if shutil.which("pdftotext"):
+                                    f=work/("report-"+role+"-"+lang+".pdf");f.write_bytes(pdf)
+                                    txt=run(["pdftotext",f,"-"],where=work)
+                                    check("10.125" in txt and "100.125" in txt,"PDF amounts absent")
+                            finally:pop.close()
+                            print(role+" "+lang+": report amounts, target, five-sheet Excel readback with KWD precision, PDF generation PASS.",flush=True)
+                        page.locator("#srMode").select_option("day")
+                        expect(page.locator("#srDay")).to_have_value(qa_day)
+                        expect(page.locator("#pawSmartReport .sr-kpi").nth(1)).to_contain_text("10.125")
+                        expect(page.locator("#pawSmartReport .sr-target")).to_have_count(0)
+                        print(role+": daily scope excludes monthly target PASS.",flush=True)
                     check(not escaped,"hosted database request blocked")
                     print(role+": password + locally delivered OTP + verified UI role and real API permissions PASS; page errors="+str(len(errors)),flush=True)
                     page.evaluate("()=>window.pawAuthSignOut()")
                     expect(page.locator("#authEmail")).to_be_visible(timeout=15000)
                 finally:ctx.close()
         finally:browser.close()
-    print("PASS: five real local Auth/browser sign-ins. Scope: synthetic fixture; not LIVE SMTP or complete dashboard.")
+    after_reports=run(["psql","-X","-At","-v","ON_ERROR_STOP=1",db],sql=fingerprint_sql)
+    check(before_reports==after_reports,"report interactions changed protected synthetic finance rows or targets")
+    print("PASS: five local Auth/browser sign-ins and admin/accountant report export checks; protected synthetic records unchanged. No production contact.")
+
 except Exception as e:
     print("FAIL at",stage,type(e).__name__,flush=True)
     if isinstance(e,RuntimeError):print(str(e),flush=True)

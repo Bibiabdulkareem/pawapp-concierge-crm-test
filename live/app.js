@@ -1022,6 +1022,42 @@ window.sourceLabel = function(src){
     }
     // Keep only a short-lived, in-memory summary for customers actually looked up.
     const crmExternalPetCounts=new Map();
+    // Only a staff-opened customer profile requests Pet ID. No list prefetch or polling.
+    const crmPetLookupSessions=new WeakMap();
+    const crmPetLookupTTL=600000,crmPetMinRefresh=60000;
+    function crmPetLookupState(){
+      const auth=window.PAWAPP_AUTH;
+      if(!auth?.user?.id||!auth.client||!['admin','operations'].includes(auth.access?.role||''))return null;
+      let state=crmPetLookupSessions.get(auth);
+      if(!state){state={cache:new Map(),inflight:new Map(),blockedUntil:0,blockedCode:null};crmPetLookupSessions.set(auth,state);}
+      return {auth,state};
+    }
+    async function crmPetLookup(phone,force=false){
+      const ctx=crmPetLookupState();if(!ctx||!/^\d{9,15}$/.test(phone))throw Error('Unavailable');
+      const {auth,state}=ctx,now=Date.now();
+      for(const [key,value] of state.cache)if(now-value.at>=crmPetLookupTTL)state.cache.delete(key);
+      if(state.inflight.has(phone))return state.inflight.get(phone);
+      const old=state.cache.get(phone);
+      if(old&&(!force||now-old.at<crmPetMinRefresh))return old;
+      if(state.blockedUntil>now)return old||{at:now,result:{data:{status:false,error_code:state.blockedCode||'rate_limited'},error:null}};
+      const work=(async()=>{
+        let result;
+        try{result=await auth.client.functions.invoke('concierge-pet-id-live',{body:{action:'lookup',phone:'+'+phone}});}
+        catch{result={data:{status:false,error_code:'connection_error'},error:null};}
+        const at=Date.now(),code=result.data?.error_code;
+        if(result.error||(!result.data?.status&&code!=='customer_not_found')||(result.data?.status&&(!result.data.data?.customer||!Array.isArray(result.data.data?.pet_ids)))){
+          state.blockedUntil=at+(code==='rate_limited'?300000:60000);state.blockedCode=code||'connection_error';
+          return {at,result:result.data?.status&&!result.error?{data:{status:false,error_code:'connection_error'},error:null}:result};
+        }
+        const record={at,result};state.cache.set(phone,record);
+        while(state.cache.size>40)state.cache.delete(state.cache.keys().next().value);
+        return record;
+      })();
+      state.inflight.set(phone,work);
+      try{return await work;}finally{state.inflight.delete(phone);}
+    }
+    function crmPetLookupInvalidate(phone){const ctx=crmPetLookupState();if(ctx)ctx.state.cache.delete(phone);}
+
     function crmCombinedPets(metrics,petData,cards){
       const local=petData?.loaded?petData.pets.filter(p=>p.verified!==false):[];
       const localIds=new Set(local.map(p=>String(p.id)));
@@ -1328,7 +1364,7 @@ window.sourceLabel = function(src){
         button(t('حذف العميل','Delete customer'),()=>{closeModal('crmProfileModal');window.crmDeleteCustomer(caseId);},more,'btn danger');
       }
       const sourceBar=node('div',undefined,'crm-profile-source',head);node('span',t('مصدر أول تعامل مؤرخ:','First dated booking source:'),'',sourceBar);const sourceBadge=node('span',crmSourceLabel(source,t),'crm-source '+source,sourceBar);crmIconNode(sourceBadge,source);
-      let petKpi=null,petLabel=null,externalCards=null;const initialPetData=phone?window.pawPetProfileData?.(phone,rows.map(c=>c.id)):null;const metrics=crmCustomerMetrics(active,initialPetData);
+      let petKpi=null,petLabel=null,externalCards=null,externalCheckedAt=0;const initialPetData=phone?window.pawPetProfileData?.(phone,rows.map(c=>c.id)):null;const metrics=crmCustomerMetrics(active,initialPetData);
       try{
         const sum=metrics.sum,grid=node('div',undefined,'crm-profile-grid');
         const kpi=(label,value,cls='',icon='bookings')=>{const tile=node('div',undefined,'crm-kpi '+cls,grid);crmIconNode(tile,icon);node('span',label,'',tile);return node('b',value,'',tile);};
@@ -1350,7 +1386,7 @@ window.sourceLabel = function(src){
         const total=externalCards===null?null:crmCombinedPets(m,current,externalCards);
         if(petKpi)petKpi.textContent=crmPetCountLabel(total||m,t);
         if(petLabel)petLabel.textContent=total?t('الكونسيرج: ','Concierge: ')+m.count+' · '+t('بطاقات فعالة: ','Active cards: ')+total.active+(total.overlap?' · '+t('مرتبطة: ','Linked: ')+total.overlap:''):t('سجل الكونسيرج فقط','Concierge registry only');
-        if(total&&phone){crmExternalPetCounts.set(phone,{at:Date.now(),cards:externalCards.map(c=>({pet_id_number:c.pet_id_number,subscription:{status:c.subscription?.status},linked_pet_id:c.linked_pet_id}))});}
+        if(total&&phone){crmExternalPetCounts.set(phone,{at:externalCheckedAt||Date.now(),cards:externalCards.map(c=>({pet_id_number:c.pet_id_number,subscription:{status:c.subscription?.status},linked_pet_id:c.linked_pet_id}))});}
       }
       // LIVE only: PawApp Pet ID is an external read-only source.
       if(['admin','operations'].includes(window.PAWAPP_AUTH?.access?.role||'')){
@@ -1376,7 +1412,7 @@ window.sourceLabel = function(src){
         const errors={
           customer_not_found:['العميل غير مسجل في تطبيق PawApp بهذا الرقم.','No PawApp account found for this phone.'],
           phone_invalid:['رقم الهاتف غير صالح للبحث.','Invalid phone number.'],
-          test_key_missing_or_invalid:['مفتاح LIVE غير مهيأ. راجعي الإدارة.','LIVE key is not configured. Contact administration.'],
+          live_key_missing_or_invalid:['مفتاح LIVE غير مهيأ. راجعي الإدارة.','LIVE key is not configured. Contact administration.'],
           upstream_key_rejected:['تعذر قبول مفتاح الربط من PawApp.','PawApp rejected the connection key.'],
           rate_limited:['تم بلوغ حد الطلبات؛ حاولي لاحقاً.','Request limit reached; try again later.'],
           phone_mismatch:['تعذر تأكيد تطابق رقم الهاتف.','Could not verify matching phone number.'],
@@ -1386,7 +1422,7 @@ window.sourceLabel = function(src){
         const alive=()=>body.dataset.request===token&&external.isConnected&&bg.classList.contains('show');
         const dt=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)?x.split('-').reverse().join('/'):'—';
         let pending=false;
-        async function loadExternal(){
+        async function loadExternal(force=false){
           if(pending||!alive())return;
           content.replaceChildren();
           if(!phone){node('p',t('رقم هاتف صالح مطلوب للبحث.','A valid phone is required.'),'hint',content);return;}
@@ -1394,19 +1430,21 @@ window.sourceLabel = function(src){
           try{
             const c=window.PAWAPP_AUTH?.client;
             if(!c)throw Error('Unavailable');
-            const {data,error}=await c.functions.invoke('concierge-pet-id-live',{body:{action:'lookup',phone:'+'+phone}});
+            const record=await crmPetLookup(phone,force===true);
+            const {data,error}=record.result;externalCheckedAt=record.at;
             if(!alive())return;
             content.replaceChildren();
             if(error||!data?.status){
               const code=data?.error_code;
               node('p',errorText(code),'hint',content);
-              if(code==='customer_not_found'){externalCards=[];updateCombinedCount();if(document.getElementById('crmCustomerList'))window.renderCRM?.();}else{externalCards=null;crmExternalPetCounts.delete(phone);updateCombinedCount();button(t('إعادة المحاولة','Retry'),loadExternal,content);}
+              if(code==='customer_not_found'){externalCards=[];updateCombinedCount();if(document.getElementById('crmCustomerList'))window.renderCRM?.();}else{externalCards=null;crmExternalPetCounts.delete(phone);updateCombinedCount();button(t('إعادة المحاولة','Retry'),()=>loadExternal(true),content);}
               return;
             }
             const d=data.data, cards=d?.pet_ids;
             if(!Array.isArray(cards)||!d.customer)throw Error('Invalid response');
             externalCards=cards;updateCombinedCount();if(document.getElementById('crmCustomerList'))window.renderCRM?.();
             node('p',t('العميل مسجل في PawApp','Registered in PawApp')+' · '+cards.length+' '+t('بطاقة','card(s)'),'hint',content);
+            node('p',t('آخر تحقق: ','Last checked: ')+new Date(externalCheckedAt).toLocaleString(document.documentElement.lang==='ar'?'ar-KW':'en-GB',{timeZone:'Asia/Kuwait'}),'hint',content);
             if(d.customer.other_accounts_with_this_number>0)node('p',t('يوجد أكثر من حساب بهذا الرقم؛ البطاقات المعروضة تخص الحساب الذي أعاده التطبيق.','Multiple accounts use this number; cards shown belong to the returned account.'),'hint',content);
             if(!cards.length)node('p',t('لا توجد بطاقات Pet ID مسجلة.','No Pet ID cards registered.'),'hint',content);
             if(cards.length){
@@ -1459,6 +1497,7 @@ window.sourceLabel = function(src){
                       const {data,error}=await window.PAWAPP_AUTH.client.functions.invoke('concierge-pet-id-live',{body:{action:'link',phone:'+'+phone,pet_id:chosen.id,external_pet_id:p.pet_id_number}});
                       if(!alive())return;
                       if(error||!data?.status){msg.textContent=data?.error_code==='link_conflict'?t('الحيوان أو البطاقة مرتبط مسبقاً. حدثي القائمة.','Pet or card already linked. Refresh the list.'):t('تعذر حفظ الربط. تأكدي من تطابق العميل والحيوان.','Link could not be saved. Check the customer and pet.');return;}
+                      crmPetLookupInvalidate(phone);
                       await loadExternal();
                     }catch{if(alive())msg.textContent=t('تعذر حفظ الربط.','Link could not be saved.');}
                     finally{save.disabled=false;}
@@ -1474,9 +1513,9 @@ window.sourceLabel = function(src){
               if(!sub.plan_ar&&!sub.plan_en&&!sub.start_date&&!sub.end_date&&typeof sub.auto_renew!=='boolean')node('p',t('لا توجد تفاصيل إضافية.','No additional details.'),'hint',more);
             }
             node('p',t('البطاقات الفعالة فقط تدخل في العدد الإجمالي التقديري؛ البطاقة المرتبطة بحيوان داخلي لا تُحسب مرتين. لا تتغير حسابات الكونسيرج.','Only active cards contribute to the combined estimate; linked internal pets are not counted twice. Concierge accounts are unchanged.'),'hint',content);
-            button(t('تحديث البطاقات','Refresh cards'),loadExternal,content);
+            button(t('تحديث البطاقات','Refresh cards'),()=>loadExternal(true),content);
           }catch{
-            if(alive()){externalCards=null;crmExternalPetCounts.delete(phone);updateCombinedCount();content.replaceChildren();node('p',errorText('connection_error'),'hint',content);button(t('إعادة المحاولة','Retry'),loadExternal,content);}
+            if(alive()){externalCards=null;crmExternalPetCounts.delete(phone);updateCombinedCount();content.replaceChildren();node('p',errorText('connection_error'),'hint',content);button(t('إعادة المحاولة','Retry'),()=>loadExternal(true),content);}
           }finally{pending=false;}
         }
         if(window.PAWAPP_AUTH?.access?.role==='admin'){
@@ -1487,8 +1526,9 @@ window.sourceLabel = function(src){
           },external);
           const health=node('p',undefined,'hint',external);health.setAttribute('role','status');
         }
-        // LIVE: external Pet ID lookup only on explicit staff request.
-        button(t('جلب بطاقات Pet ID','Load Pet ID cards'),loadExternal,content);
+        // Opening one customer profile is the lookup trigger; reuse fresh session cache.
+        button(t('جلب بطاقات Pet ID','Load Pet ID cards'),()=>loadExternal(true),content);
+        if(phone)queueMicrotask(()=>{if(alive())loadExternal(false);});
       }
       const history=node('section',undefined,'crm-section',main);crmIconNode(node('h3',t('آخر العمليات','Recent bookings'),'',history),'bookings');
       const renderRow=(c,parent)=>{

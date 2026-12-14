@@ -12,10 +12,10 @@ BEGIN
  END IF;
 END;
 $qa$;
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('2000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('2000000-0000-4000-8000-000000000001','password');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('20000000-0000-4000-8000-000000000001','password');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"2000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF public.test_my_auth_method() IS DISTINCT FROM 'email' OR public.is_test_admin() OR public.paw_test_email_stepup_status() OR public.can_test_manage_marketing() THEN
@@ -31,15 +31,15 @@ DO $qa$ BEGIN
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'admin: password session reused as OTP proof'; END IF;
 END; $qa$;
 RESET ROLE;
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('9000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('9000000-0000-4000-8000-000000000001','otp');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('90000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('90000000-0000-4000-8000-000000000001','otp');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"9000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"90000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF NOT public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'admin: valid separate OTP proof rejected'; END IF;
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'admin: OTP replay accepted'; END IF;
 END; $qa$;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"2000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF NOT public.paw_test_email_stepup_status() OR public.is_test_admin() IS DISTINCT FROM true OR public.can_test_manage_marketing() IS DISTINCT FROM true THEN
@@ -51,9 +51,9 @@ BEGIN
 END;
 $qa$;
 RESET ROLE;
-UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='2000000-0000-4000-8000-000000000001';
+UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='20000000-0000-4000-8000-000000000001';
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"2000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000001","session_id":"20000000-0000-4000-8000-000000000001","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF public.paw_test_email_stepup_status() OR public.is_test_admin() OR public.can_test_manage_marketing() OR (SELECT count(*) FROM public.test_cases)<>0 THEN
    RAISE EXCEPTION 'admin: expired session accepted'; END IF;
@@ -62,10 +62,10 @@ RESET ROLE;
 SELECT 'admin: password-only denied, separate OTP accepted, replay denied, role checked, expiry enforced: PASS' AS result;
 INSERT INTO auth.users(id,email,phone,email_confirmed_at,confirmed_at) VALUES ('10000000-0000-4000-8000-000000000002','qa-role-2@example.invalid','',now(),now());
 INSERT INTO public.test_employee_access(auth_user_id,email,role,is_active) VALUES ('10000000-0000-4000-8000-000000000002','qa-role-2@example.invalid','operations',true);
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('2000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('2000000-0000-4000-8000-000000000002','password');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('20000000-0000-4000-8000-000000000002','password');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"2000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF public.test_my_auth_method() IS DISTINCT FROM 'email' OR public.is_test_admin() OR public.paw_test_email_stepup_status() OR public.can_test_manage_marketing() THEN
@@ -81,15 +81,15 @@ DO $qa$ BEGIN
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'operations: password session reused as OTP proof'; END IF;
 END; $qa$;
 RESET ROLE;
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('9000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('9000000-0000-4000-8000-000000000002','otp');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('90000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('90000000-0000-4000-8000-000000000002','otp');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"9000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"90000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF NOT public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'operations: valid separate OTP proof rejected'; END IF;
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'operations: OTP replay accepted'; END IF;
 END; $qa$;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"2000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF NOT public.paw_test_email_stepup_status() OR public.is_test_admin() IS DISTINCT FROM false OR public.can_test_manage_marketing() IS DISTINCT FROM false THEN
@@ -101,9 +101,9 @@ BEGIN
 END;
 $qa$;
 RESET ROLE;
-UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='2000000-0000-4000-8000-000000000002';
+UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='20000000-0000-4000-8000-000000000002';
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"2000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000002","session_id":"20000000-0000-4000-8000-000000000002","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF public.paw_test_email_stepup_status() OR public.is_test_admin() OR public.can_test_manage_marketing() OR (SELECT count(*) FROM public.test_cases)<>0 THEN
    RAISE EXCEPTION 'operations: expired session accepted'; END IF;
@@ -112,10 +112,10 @@ RESET ROLE;
 SELECT 'operations: password-only denied, separate OTP accepted, replay denied, role checked, expiry enforced: PASS' AS result;
 INSERT INTO auth.users(id,email,phone,email_confirmed_at,confirmed_at) VALUES ('10000000-0000-4000-8000-000000000003','qa-role-3@example.invalid','',now(),now());
 INSERT INTO public.test_employee_access(auth_user_id,email,role,is_active) VALUES ('10000000-0000-4000-8000-000000000003','qa-role-3@example.invalid','accountant',true);
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('2000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000003',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('2000000-0000-4000-8000-000000000003','password');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('20000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000003',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('20000000-0000-4000-8000-000000000003','password');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"2000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"20000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF public.test_my_auth_method() IS DISTINCT FROM 'email' OR public.is_test_admin() OR public.paw_test_email_stepup_status() OR public.can_test_manage_marketing() THEN
@@ -131,15 +131,15 @@ DO $qa$ BEGIN
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'accountant: password session reused as OTP proof'; END IF;
 END; $qa$;
 RESET ROLE;
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('9000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000003',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('9000000-0000-4000-8000-000000000003','otp');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('90000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000003',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('90000000-0000-4000-8000-000000000003','otp');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"9000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"90000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF NOT public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'accountant: valid separate OTP proof rejected'; END IF;
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'accountant: OTP replay accepted'; END IF;
 END; $qa$;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"2000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"20000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF NOT public.paw_test_email_stepup_status() OR public.is_test_admin() IS DISTINCT FROM false OR public.can_test_manage_marketing() IS DISTINCT FROM false THEN
@@ -151,9 +151,9 @@ BEGIN
 END;
 $qa$;
 RESET ROLE;
-UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='2000000-0000-4000-8000-000000000003';
+UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='20000000-0000-4000-8000-000000000003';
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"2000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000003","session_id":"20000000-0000-4000-8000-000000000003","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF public.paw_test_email_stepup_status() OR public.is_test_admin() OR public.can_test_manage_marketing() OR (SELECT count(*) FROM public.test_cases)<>0 THEN
    RAISE EXCEPTION 'accountant: expired session accepted'; END IF;
@@ -162,10 +162,10 @@ RESET ROLE;
 SELECT 'accountant: password-only denied, separate OTP accepted, replay denied, role checked, expiry enforced: PASS' AS result;
 INSERT INTO auth.users(id,email,phone,email_confirmed_at,confirmed_at) VALUES ('10000000-0000-4000-8000-000000000004','qa-role-4@example.invalid','',now(),now());
 INSERT INTO public.test_employee_access(auth_user_id,email,role,is_active) VALUES ('10000000-0000-4000-8000-000000000004','qa-role-4@example.invalid','marketing_manager',true);
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('2000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000004',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('2000000-0000-4000-8000-000000000004','password');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('20000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000004',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('20000000-0000-4000-8000-000000000004','password');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"2000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF public.test_my_auth_method() IS DISTINCT FROM 'email' OR public.is_test_admin() OR public.paw_test_email_stepup_status() OR public.can_test_manage_marketing() THEN
@@ -181,15 +181,15 @@ DO $qa$ BEGIN
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'marketing_manager: password session reused as OTP proof'; END IF;
 END; $qa$;
 RESET ROLE;
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('9000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000004',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('9000000-0000-4000-8000-000000000004','otp');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('90000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000004',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('90000000-0000-4000-8000-000000000004','otp');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"9000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"90000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF NOT public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'marketing_manager: valid separate OTP proof rejected'; END IF;
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'marketing_manager: OTP replay accepted'; END IF;
 END; $qa$;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"2000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF NOT public.paw_test_email_stepup_status() OR public.is_test_admin() IS DISTINCT FROM false OR public.can_test_manage_marketing() IS DISTINCT FROM true THEN
@@ -201,9 +201,9 @@ BEGIN
 END;
 $qa$;
 RESET ROLE;
-UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='2000000-0000-4000-8000-000000000004';
+UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='20000000-0000-4000-8000-000000000004';
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"2000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000004","session_id":"20000000-0000-4000-8000-000000000004","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF public.paw_test_email_stepup_status() OR public.is_test_admin() OR public.can_test_manage_marketing() OR (SELECT count(*) FROM public.test_cases)<>0 THEN
    RAISE EXCEPTION 'marketing_manager: expired session accepted'; END IF;
@@ -212,10 +212,10 @@ RESET ROLE;
 SELECT 'marketing_manager: password-only denied, separate OTP accepted, replay denied, role checked, expiry enforced: PASS' AS result;
 INSERT INTO auth.users(id,email,phone,email_confirmed_at,confirmed_at) VALUES ('10000000-0000-4000-8000-000000000005','qa-role-5@example.invalid','',now(),now());
 INSERT INTO public.test_employee_access(auth_user_id,email,role,is_active) VALUES ('10000000-0000-4000-8000-000000000005','qa-role-5@example.invalid','read_only',true);
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('2000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000005',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('2000000-0000-4000-8000-000000000005','password');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('20000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000005',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('20000000-0000-4000-8000-000000000005','password');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"2000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"20000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF public.test_my_auth_method() IS DISTINCT FROM 'email' OR public.is_test_admin() OR public.paw_test_email_stepup_status() OR public.can_test_manage_marketing() THEN
@@ -231,15 +231,15 @@ DO $qa$ BEGIN
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'read_only: password session reused as OTP proof'; END IF;
 END; $qa$;
 RESET ROLE;
-INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('9000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000005',clock_timestamp(),now()+interval '1 hour','aal1');
-INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('9000000-0000-4000-8000-000000000005','otp');
+INSERT INTO auth.sessions(id,user_id,created_at,not_after,aal) VALUES ('90000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000005',clock_timestamp(),now()+interval '1 hour','aal1');
+INSERT INTO auth.mfa_amr_claims(session_id,authentication_method) VALUES ('90000000-0000-4000-8000-000000000005','otp');
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"9000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"90000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF NOT public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'read_only: valid separate OTP proof rejected'; END IF;
  IF public.paw_test_email_stepup_finish(current_setting('pawapp.qa_challenge')::uuid) THEN RAISE EXCEPTION 'read_only: OTP replay accepted'; END IF;
 END; $qa$;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"2000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"20000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
 DO $qa$
 BEGIN
  IF NOT public.paw_test_email_stepup_status() OR public.is_test_admin() IS DISTINCT FROM false OR public.can_test_manage_marketing() IS DISTINCT FROM false THEN
@@ -251,9 +251,9 @@ BEGIN
 END;
 $qa$;
 RESET ROLE;
-UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='2000000-0000-4000-8000-000000000005';
+UPDATE auth.sessions SET not_after=now()-interval '1 second' WHERE id='20000000-0000-4000-8000-000000000005';
 SET ROLE authenticated;
-SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"2000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-4000-8000-000000000005","session_id":"20000000-0000-4000-8000-000000000005","aal":"aal1"}',false);
 DO $qa$ BEGIN
  IF public.paw_test_email_stepup_status() OR public.is_test_admin() OR public.can_test_manage_marketing() OR (SELECT count(*) FROM public.test_cases)<>0 THEN
    RAISE EXCEPTION 'read_only: expired session accepted'; END IF;

@@ -1324,10 +1324,19 @@ function srExportData(r){
 }
 function srExportExcel(){
  if(!srAllowed()||!srLast)return;
- if(!window.XLSX){toast(t('مكتبة Excel غير متاحة.','Excel library unavailable.'));return;}
- const X=window.XLSX,wb=X.utils.book_new();
- for(const sheet of srExportData(srLast)){const ws=X.utils.aoa_to_sheet(sheet.rows);for(const c of sheet.moneyCells){const key=X.utils.encode_cell(c);if(ws[key]?.t==='n')ws[key].z='0.000';}for(const c of sheet.pctCells){const key=X.utils.encode_cell(c);if(ws[key]?.t==='n')ws[key].z='0.0%';}ws['!cols']=sheet.rows[0].map((_,i)=>({wch:i===0?40:22}));X.utils.book_append_sheet(wb,ws,sheet.name.slice(0,31));}
- X.writeFile(wb,'PawApp-Executive-LIVE-'+srFilePeriod(srLast)+'.xlsx');
+ if(!window.PawReportExport){toast(t('حدثي الصفحة لإتاحة التصدير','Refresh the page to enable export'));return;}
+ try{
+  const sheets=srExportData(srLast).map((sheet,i)=>({...sheet,noFilter:i===0,freezeCols:i===0?0:1,widths:i===0?[48,64]:undefined}));
+  window.PawReportExport.save(window.PawReportExport.workbook(sheets,window.PawI18n?.language!=='en'),'PawApp-Executive-LIVE-'+srFilePeriod(srLast)+'.xlsx');
+ }catch(err){console.error('Smart Excel export failed',err);toast(t('تعذر تنزيل ملف Excel','Unable to download Excel'));}
+}
+function srDownloadPdf(){
+ if(!srAllowed()||!srLast)return;
+ if(!window.PawReportExport){toast(t('حدثي الصفحة لإتاحة التصدير','Refresh the page to enable export'));return;}
+ try{
+  const pdf=window.PawReportExport.reportPdf(srReportHtml(srLast),window.PawI18n?.language!=='en');
+  window.PawReportExport.save(pdf,'PawApp-Executive-LIVE-'+srFilePeriod(srLast)+'.pdf');
+ }catch(err){console.error('Smart PDF export failed',err);toast(t('تعذر تنزيل ملف PDF. يمكنك استخدام الطباعة.','Unable to download PDF. You can use Print.'));}
 }
 function srPrint(){
  if(!srAllowed()||!srLast)return;
@@ -1352,12 +1361,12 @@ function renderSmartReports(){
  const modes=['month','day','week','custom'];
  const dateField=(id,label,val)=>'<label>'+html(label)+' <input id="'+id+'" type="date" min="2000-01-01" max="'+today+'" value="'+html(val)+'"></label>';
  const selectors=srMode==='month'?'<label>'+html(t('الشهر','Month'))+' <input id="srMonth" type="month" min="2000-01" max="'+today.slice(0,7)+'" value="'+html(srMonth)+'"></label>':srMode==='custom'?dateField('srFrom',t('من','From'),srFrom)+dateField('srTo',t('إلى','To'),srTo):dateField('srDay',srMode==='week'?t('نهاية الأسبوع','Week ending'):t('اليوم','Day'),srDay);
- pane.innerHTML='<div class="sr-controls"><label>'+html(t('نوع التقرير','Report period'))+' <select id="srMode">'+modes.map(m=>'<option value="'+m+'" '+(m===srMode?'selected':'')+'>'+html(srPeriodLabel(m))+'</option>').join('')+'</select></label>'+selectors+'<button id="srRefresh" type="button" class="sr-btn">'+html(t('تحديث','Refresh'))+'</button><button id="srExcel" type="button" class="sr-btn active" '+(invalid?'disabled':'')+'>'+html(t('تصدير Excel','Export Excel'))+'</button><button id="srPdf" type="button" class="sr-btn" '+(invalid?'disabled':'')+'>'+html(t('طباعة / حفظ PDF','Print / Save PDF'))+'</button></div>'+(invalid?'<p class="sr-note" role="alert">'+html(t('اختاري فترة صحيحة لا تتجاوز اليوم.','Select a valid period ending no later than today.'))+'</p>':srReportHtml(srLast));
+ pane.innerHTML='<div class="sr-controls"><label>'+html(t('نوع التقرير','Report period'))+' <select id="srMode">'+modes.map(m=>'<option value="'+m+'" '+(m===srMode?'selected':'')+'>'+html(srPeriodLabel(m))+'</option>').join('')+'</select></label>'+selectors+'<button id="srRefresh" type="button" class="sr-btn">'+html(t('تحديث','Refresh'))+'</button><button id="srExcel" type="button" class="sr-btn active" '+(invalid?'disabled':'')+'>'+html(t('تصدير Excel','Export Excel'))+'</button><button id="srPdf" type="button" class="sr-btn" '+(invalid?'disabled':'')+'>'+html(t('تحميل PDF','Download PDF'))+'</button><button id="srPrint" type="button" class="sr-btn" '+(invalid?'disabled':'')+'>'+html(t('طباعة','Print'))+'</button></div>'+(invalid?'<p class="sr-note" role="alert">'+html(t('اختاري فترة صحيحة لا تتجاوز اليوم.','Select a valid period ending no later than today.'))+'</p>':srReportHtml(srLast));
  el('srMode').onchange=e=>{srMode=modes.includes(e.target.value)?e.target.value:'month';renderSmartReports();};
  if(el('srMonth'))el('srMonth').onchange=e=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)&&e.target.value<=today.slice(0,7)){srMonth=e.target.value;renderSmartReports();}else e.target.value=srMonth;};
  for(const [id,assign] of [['srDay',x=>srDay=x],['srFrom',x=>srFrom=x],['srTo',x=>srTo=x]])if(el(id))el(id).onchange=e=>{assign(e.target.value);renderSmartReports();};
  el('srRefresh').onclick=async()=>{try{await refresh();}catch(e){toast(t('تعذر تحديث التقرير','Unable to refresh report'));}};
- el('srExcel').onclick=srExportExcel;el('srPdf').onclick=srPrint;
+ el('srExcel').onclick=srExportExcel;el('srPdf').onclick=srDownloadPdf;el('srPrint').onclick=srPrint;
 }
 
 function render(){if(!snapshot)return;hydrate();renderDashboard();renderProviders();renderProvider();renderCases();renderFollowups();try{renderCalendar();}catch(e){console.warn('Calendar rendering unavailable',e);}try{renderEmployeePerformance();}catch(e){console.warn('Employee performance unavailable',e);}try{renderSmartReports();}catch(e){console.warn('Smart reports unavailable',e);}if(el('crm')?.classList.contains('active')&&typeof window.renderCRM==='function')window.renderCRM();try{window.PawMarketingRender?.(snapshot,model);}catch(e){console.warn('Marketing render unavailable',e);}}

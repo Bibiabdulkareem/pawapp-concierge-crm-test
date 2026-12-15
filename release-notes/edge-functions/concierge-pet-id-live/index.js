@@ -14,7 +14,7 @@ const clean=(v,max=160)=>typeof v==="string"?v.slice(0,max):typeof v==="number"&
 const pick=(v,allowed)=>allowed.includes(v)?v:null;
 function safeData(d){
  const c=d?.customer;if(!c||!Array.isArray(d.pet_ids))throw Error("bad response");
- return {customer:{name:clean(c.name),has_pet_id:c.has_pet_id===true,other_accounts_with_this_number:Number.isSafeInteger(c.other_accounts_with_this_number)?c.other_accounts_with_this_number:null},pet_ids:d.pet_ids.map(p=>({pet_id_number:clean(p.pet_id_number??p.pet_id,50),name:clean(p.name),pet_type:clean(p.pet_type??p.species),breed:clean(p.breed),verification:pick(p.verification?.status,["verified","pending","rejected"]),subscription:{type:pick(p.subscription?.type,["monthly","yearly","one_time","none"]),status:pick(p.subscription?.status,["active","expired","cancelled","unpaid","none"]),payment_status:pick(p.subscription?.payment_status,["paid","pending","failed","none"]),start_date:clean(p.subscription?.start_date,10),end_date:clean(p.subscription?.end_date,10),amount:typeof p.subscription?.amount==="string"&&/^\d{1,9}(?:\.\d{1,3})?$/.test(p.subscription.amount)&&p.subscription.currency==="KWD"?p.subscription.amount:null,amount_source:clean(p.subscription?.amount_source,40),auto_renew:typeof p.subscription?.auto_renew==="boolean"?p.subscription.auto_renew:null,plan_ar:clean(p.subscription?.plan?.name_ar),plan_en:clean(p.subscription?.plan?.name_en)}}))};
+ return {customer:{name:clean(c.name),has_pet_id:c.has_pet_id===true,other_accounts_with_this_number:Number.isSafeInteger(c.other_accounts_with_this_number)?c.other_accounts_with_this_number:null},pet_ids:d.pet_ids.map(p=>({pet_id_number:clean(p.pet_id_number??p.pet_id,50),name:clean(p.name),pet_type:clean(p.pet_type??p.species),breed:clean(p.breed),verification:pick(p.verification?.status,["verified","pending","rejected"]),subscription:{type:pick(p.subscription?.type,["monthly","yearly","one_time","none"]),status:pick(p.subscription?.status,["active","expired","cancelled","unpaid","none"]),payment_status:pick(p.subscription?.payment_status,["paid","pending","unpaid","failed","none"]),start_date:clean(p.subscription?.start_date,10),end_date:clean(p.subscription?.end_date,10),amount:typeof p.subscription?.amount==="string"&&/^\d{1,9}(?:\.\d{1,3})?$/.test(p.subscription.amount)&&p.subscription.currency==="KWD"?p.subscription.amount:null,amount_source:clean(p.subscription?.amount_source,40),auto_renew:typeof p.subscription?.auto_renew==="boolean"?p.subscription.auto_renew:null,plan_ar:clean(p.subscription?.plan?.name_ar),plan_en:clean(p.subscription?.plan?.name_en)}}))};
 }
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
@@ -55,6 +55,16 @@ Deno.serve(async req=>{
   if(payload.environment!=null&&payload.environment!=="live")return fail("environment_mismatch");
   if(normalize(payload.query?.phone)!==phone||normalize(payload.data?.customer?.phone)!==phone)return fail("phone_mismatch");
   const data=safeData(payload.data);
+  // Count each distinct card once; do not present an ambiguous count as verified.
+  const uniqueCards=new Map();
+  for(const card of data.pet_ids){
+    const id=card.pet_id_number;
+    if(typeof id!=="string"||!id.trim())return fail("invalid_card_data");
+    const previous=uniqueCards.get(id);
+    if(previous&&JSON.stringify(previous)!==JSON.stringify(card))return fail("conflicting_card_data");
+    uniqueCards.set(id,card);
+  }
+  data.pet_ids=[...uniqueCards.values()];
   const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if(!service)return fail("link_configuration_error");
   const adminHeaders={apikey:service,authorization:"Bearer "+service,"Content-Type":"application/json"};

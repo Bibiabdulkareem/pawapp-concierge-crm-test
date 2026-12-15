@@ -1,0 +1,23 @@
+name: Dr Boo assistant offline browser QA
+on:
+  push:
+    branches: ["qa/dr-boo-live-20261216"]
+    paths:
+      - "paw-assistant.js"
+      - "live/paw-assistant.js"
+      - "tests/dr-boo-browser.py"
+      - ".github/workflows/dr-boo-browser.yml"
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/dr-boo-live-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/dr-boo-browser.py

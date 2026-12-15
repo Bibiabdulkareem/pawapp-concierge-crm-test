@@ -19,7 +19,7 @@ with sync_playwright() as p:
                 page=context.new_page()
                 page.set_content(html,wait_until='domcontentloaded')
                 page.evaluate("document.getElementById('authGate')?.classList.add('hidden')")
-                page.evaluate(role+'\nwindow.qaApplyRole=applyRoleUI')
+                page.evaluate('(() => {\n'+role+'\nwindow.qaApplyRole=applyRoleUI;\n})()')
                 for name,admin,newcase,report in [('operations',False,True,True),('accountant',False,False,True),('read_only',False,False,False),('admin',True,True,True)]:
                     page.evaluate("(role)=>window.qaApplyRole({role})",name)
                     for selector,enabled in [('[data-p=admin]',admin),('.fab',newcase),('[data-p=reports]',report),('#smartSaveCaseBtn',newcase)]:

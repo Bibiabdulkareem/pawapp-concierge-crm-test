@@ -344,7 +344,10 @@ function testSettlementState(c){const d=String(c.service_date||'').slice(0,10);i
     }
 
     const smartPhoneDigits=value=>{
-      let d=String(value||'').replace(/[^0-9]/g,'');
+      let d=String(value||'').normalize('NFKC')
+        .replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660))
+        .replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-0x6f0))
+        .replace(/[^0-9]/g,'');
       if(d.startsWith('00965')&&d.length===13)d=d.slice(5);
       if(d.startsWith('965')&&d.length===11)d=d.slice(3);
       return d;
@@ -3180,6 +3183,8 @@ window.sourceLabel = function(src){
       const nameKey=smartNameKey(clientName);
       if(!clientName){alert('اسم العميل مطلوب');return;}
       if(phone.length<8){alert('اكتبي رقم تلفون صحيح للعميل (8 أرقام على الأقل) حتى نقدر نكشف التكرار');return;}
+      // Persist the same normalized digits used by the duplicate lookup for Arabic/Persian input.
+      if(/[٠-٩۰-۹]/.test(rawPhone))document.getElementById('cPhone').value=phone;
       const provider=document.getElementById('cProvider')?.value||'';
       const service=document.getElementById('cService')?.value||'';
       const petType=normalizePetType(document.getElementById('cPetType')?.value||'');
@@ -3237,14 +3242,16 @@ window.sourceLabel = function(src){
             const oldPetName=registeredPetNames.get(oldPetId)||
               smartNameKey(c.intake_details?.pet_name||c.intake_details?.petName||'');
             let differentPet=false;
-            if(selectedPet&&oldPetId&&selectedPet!==oldPetId)differentPet=true;
-            if(petName&&oldPetName&&petName!==oldPetName)differentPet=true;
+            // A registry ID is stronger evidence than a mutable pet name.
+            if(selectedPet&&oldPetId)differentPet=selectedPet!==oldPetId;
+            else if(petName&&oldPetName&&petName!==oldPetName)differentPet=true;
             const datediff=Math.abs(new Date(serviceDate+'T12:00:00')-new Date(String(c.service_date||'')+'T12:00:00'))/86400000;
             return {c,datediff,differentPet,oldPetId,oldPetName};
           }).filter(x=>Number.isFinite(x.datediff)&&x.datediff<=7&&!x.differentPet);
           const exact=enriched.filter(x=>x.datediff===0);
           if(exact.length){
-            const exactRow=exact[0];
+            // A newer unidentified row cannot hide another known exact duplicate.
+            const exactRow=exact.find(x=>x.oldPetId||x.oldPetName)||exact[0];
             const exactId='PAW-'+String(exactRow.c.id).padStart(4,'0');
             // If old pet identity is unknown, a distinct named pet can be added only
             // after explicit review. If an old pet is known, same pet/same service/date is blocked.

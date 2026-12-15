@@ -38,6 +38,7 @@ for(const file of ['app.js','live/app.js']){
   await test(file+' near date accepted',async()=>assert.equal((await scenario({fields:{cDate:'2026-12-17'},answers:[true]})).saves,1));
   await test(file+' previously registered name reused',async()=>{const r=await scenario({fields:{cClient:'Alternate name',cService:'Other service'},answers:[true]});assert.equal(r.saves,1);assert.equal(r.nodes.cClient.value,'Fixture owner')});
   await test(file+' Arabic digit phone normalized for lookup',async()=>{const r=await scenario({fields:{cPhone:'٠٠٠٠٠٠٠١'}});assert.ok(r.queries.includes('%00000001'),'normalized lookup missing');assert.equal(r.saves,0)});
+  await test(file+' Persian digit phone normalized and passed to save',async()=>{const r=await scenario({fields:{cPhone:'۰۰۰۰۰۰۰۱',cService:'Other service'}});assert.equal(r.saves,1);assert.ok(r.queries.includes('%00000001'));assert.equal(r.nodes.cPhone.value,'00000001')});
   await test(file+' Latin international prefix normalized',async()=>{const r=await scenario({fields:{cPhone:'+965 0000 0001'}});assert.ok(r.queries.includes('%00000001'));assert.equal(r.saves,0)});
   await test(file+' failed read prevents save',async()=>assert.equal((await scenario({failTable:'test_cases'})).saves,0));
   await test(file+' failed link read prevents save',async()=>assert.equal((await scenario({failTable:'test_pet_case_links'})).saves,0));

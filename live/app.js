@@ -2525,7 +2525,7 @@ window.sourceLabel = function(src){
           if(Number.isFinite(d.getTime()) && d.getTime()>=Date.now()-24*60*60*1000){
             out.push({at:d,type:'appointment',label:'موعد العميل'});
           }
-        }else if(c.source==='booking_form_test' && c.preferred_date){
+        }else if(['booking_form_test','booking_form'].includes(c.source) && c.preferred_date){
           const d=new Date(String(c.preferred_date)+'T12:00:00');
           if(Number.isFinite(d.getTime()) && d.getTime()>=Date.now()-24*60*60*1000){
             out.push({at:d,type:'preferred',label:'موعد مفضل من النموذج'});

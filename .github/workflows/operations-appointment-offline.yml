@@ -1,0 +1,21 @@
+name: Concierge operations - offline appointment regression
+on:
+  push:
+    branches: ["qa/operations-followups-20261215"]
+    paths:
+      - "app.js"
+      - "live/app.js"
+      - "tests/operations-appointment-offline.mjs"
+      - ".github/workflows/operations-appointment-offline.yml"
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/operations-followups-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: TZ=Asia/Kuwait node tests/operations-appointment-offline.mjs

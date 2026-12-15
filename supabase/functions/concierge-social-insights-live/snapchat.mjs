@@ -131,6 +131,7 @@ export async function snapchatMetrics(period) {
     let credentials = await readCredentials();
     if (!credentials) return { status: 'authorization_required' };
     if (Date.parse(credentials.expires_at) <= Date.now() + 60000) {
+      if(Deno.env.get('PAWAPP_LIVE_SNAP_REFRESH_ENABLED')!=='true')return {status:'authorization_expired'};
       phase = 'refresh';
       credentials = await refreshCredentials(credentials);
     }
@@ -140,6 +141,7 @@ export async function snapchatMetrics(period) {
       report = await getReport(credentials, period);
     } catch (error) {
       if (error.httpStatus !== 401) throw error;
+      if(Deno.env.get('PAWAPP_LIVE_SNAP_REFRESH_ENABLED')!=='true')return {status:'authorization_expired'};
       phase = 'refresh';
       credentials = await refreshCredentials(credentials);
       phase = 'report';

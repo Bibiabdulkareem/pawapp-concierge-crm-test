@@ -1,0 +1,23 @@
+name: Pet ID profile refinement offline QA
+on:
+  push:
+    branches: ["qa/pet-id-profile-refinement-20261215"]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/pet-id-profile-refinement-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check live/app.js
+      - run: node tests/pet-id-profile-refinement.mjs
+      - name: Verify edge fixture if present
+        run: |
+          if test -f tests/pet-id-readonly-fixture.mjs; then
+            node --check release-notes/edge-functions/concierge-pet-id-live/index.js
+            node tests/pet-id-readonly-fixture.mjs
+          fi

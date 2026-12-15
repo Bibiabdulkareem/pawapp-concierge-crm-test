@@ -41,6 +41,20 @@ Deno.serve(async req=>{
   const key=Deno.env.get("PAWAPP_PET_ID_LIVE_API_KEY")?.trim();
   if(!key||key.startsWith("pawc_test_"))return fail("live_key_missing_or_invalid");
   const BASE=liveBase();if(!BASE)return fail("configuration_error");
+  const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if(!service)return fail("link_configuration_error");
+  const adminHeaders={apikey:service,authorization:"Bearer "+service,"Content-Type":"application/json"};
+  const rest=url+"/rest/v1/";
+  // Reserve a shared DB admission slot, before every upstream request.
+  // Never bypass an unavailable or malformed gate; no automatic retries.
+  let admitted;
+  try {
+    const gate=await fetch(rest+"rpc/paw_pet_id_claim_slot",{method:"POST",headers:adminHeaders,body:"{}",signal:AbortSignal.timeout(3000),redirect:"error"});
+    if(!gate.ok)return fail("rate_limit_unavailable");
+    admitted=await gate.json();
+  } catch { return fail("rate_limit_unavailable"); }
+  if(admitted===false)return fail("rate_limited");
+  if(admitted!==true)return fail("rate_limit_unavailable");
   const endpoint=BASE+(body.action==="health"?"/health":"/customers/lookup?phone="+encodeURIComponent(phone));
   const response=await fetch(endpoint,{headers:{Authorization:"Bearer "+key,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
   const payload=await response.json().catch(()=>null);
@@ -65,10 +79,7 @@ Deno.serve(async req=>{
     uniqueCards.set(id,card);
   }
   data.pet_ids=[...uniqueCards.values()];
-  const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if(!service)return fail("link_configuration_error");
-  const adminHeaders={apikey:service,authorization:"Bearer "+service,"Content-Type":"application/json"};
-  const rest=url+"/rest/v1/";
+
   async function readRows(table,params){
     const res=await fetch(rest+table+"?"+new URLSearchParams(params),{headers:adminHeaders,signal:AbortSignal.timeout(7000)});
     if(!res.ok)throw Error("mapping read failed");return await res.json();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 const LIVE='https://faireklbtnbcvvgiyyxd.supabase.co', BASE='https://clinics.pawapp.net/fixture';
 const P='+12025550100'; // reserved fictional NANP number; all requests mocked
+let gate='allow',gateCalls=0;
 let handler,role='operations',status=200,environment='live',phone=P,calls=[],unexpected=[];
 const cfg={SUPABASE_URL:LIVE,SUPABASE_ANON_KEY:'fixture-anon',SUPABASE_SERVICE_ROLE_KEY:'fixture-service',PAWAPP_LIVE_PET_ID_ENABLED:'true',PAWAPP_PET_ID_LIVE_API_KEY:'fixture-key',PAWAPP_PET_ID_LIVE_BASE_URL:BASE};
 const reply=(x,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json'}});
@@ -11,6 +12,10 @@ globalThis.fetch=async(input,o={})=>{
  const u=new URL(input),method=o.method||'GET';calls.push({host:u.host,path:u.pathname,method});
  if(u.origin===LIVE&&u.pathname==='/auth/v1/user')return reply({id:'fixture-user'});
  if(u.origin===LIVE&&u.pathname==='/rest/v1/rpc/test_finance_role'){assert.deepEqual(JSON.parse(o.body),{p_write:false});return reply(role);}
+ if(u.origin===LIVE&&u.pathname==='/rest/v1/rpc/paw_pet_id_claim_slot'){
+  gateCalls++;assert.equal(method,'POST');assert.equal(o.headers.authorization,'Bearer fixture-service');
+  return gate==='unavailable'?reply({},503):reply(gate==='allow');
+ }
  if(u.origin===new URL(BASE).origin&&u.pathname==='/fixture/customers/lookup'){
   assert.equal(method,'GET');assert.equal(u.searchParams.get('phone'),P);assert.equal(o.redirect,'error');
   return status===200?reply({status:true,environment,query:{phone},data:{customer:{phone,name:'Fixture',other_accounts_with_this_number:0},pet_ids:cards}}):reply({status:false,error_code:'customer_not_found'},status);
@@ -38,6 +43,10 @@ status=404;assert.equal((await (await req()).json()).error_code,'customer_not_fo
 status=200;environment='test';assert.equal((await (await req()).json()).error_code,'environment_mismatch');
 environment='live';phone='+12025550101';assert.equal((await (await req()).json()).error_code,'phone_mismatch');
 phone=P;cards=[];d=await (await req()).json();assert.equal(d.status,true);assert.deepEqual(d.data.pet_ids,[]);
+const beforeGate=count();
+gate='deny';d=await (await req()).json();assert.equal(d.error_code,'rate_limited');assert.equal(count(),beforeGate);
+gate='unavailable';d=await (await req()).json();assert.equal(d.error_code,'rate_limit_unavailable');assert.equal(count(),beforeGate);
+assert.ok(gateCalls>0);console.log('PASS shared limiter refuses upstream calls when denied or unavailable');
 const n=count();cfg.PAWAPP_LIVE_PET_ID_ENABLED='false';assert.equal((await (await req()).json()).error_code,'configuration_error');assert.equal(count(),n);assert.deepEqual(unexpected,[]);
 assert.equal(calls.filter(c=>c.path.includes('pet_id_links')&&c.method!=='GET').length,0);
 console.log('PASS read-only, roles, rate limit, not found, mismatch, verified empty, disabled; all requests mocked.');

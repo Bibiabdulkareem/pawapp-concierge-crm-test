@@ -8,7 +8,7 @@ jobs:
   fixture:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/pet-id-readonly-20261215'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -16,3 +16,28 @@ jobs:
       - run: |
           node --check release-notes/edge-functions/concierge-pet-id-live/index.js
           node tests/pet-id-readonly-fixture.mjs
+
+      - name: Test shared admission with isolated local PostgreSQL
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;"
+          sudo -u postgres createdb pet_id_qa
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -d pet_id_qa -f release-notes/sql/pet-id-shared-rate-gate.sql
+          for role in anon authenticated; do
+            if sudo -u postgres psql -v ON_ERROR_STOP=1 -d pet_id_qa -c "SET ROLE $role; SELECT public.paw_pet_id_claim_slot();" >/dev/null 2>&1; then
+              echo "FAIL unauthorized role $role"; exit 1
+            fi
+          done
+          echo "PASS anonymous and authenticated direct gate access denied"
+          tmp=$(mktemp -d)
+          for n in $(seq 1 8); do
+            (sudo -u postgres psql -v ON_ERROR_STOP=1 -qAt -d pet_id_qa -c "SET ROLE service_role; SELECT public.paw_pet_id_claim_slot();" > "$tmp/$n") &
+          done
+          wait
+          test "$(grep -hcx t "$tmp"/* | awk '{s+=$1} END {print s}')" = 1
+          test "$(grep -hcx f "$tmp"/* | awk '{s+=$1} END {print s}')" = 7
+          echo "PASS 8 concurrent isolated callers, exactly one admitted"
+          sleep 5
+          test "$(sudo -u postgres psql -v ON_ERROR_STOP=1 -qAt -d pet_id_qa -c "SET ROLE service_role; SELECT public.paw_pet_id_claim_slot();")" = t
+          echo "PASS next slot after five seconds"

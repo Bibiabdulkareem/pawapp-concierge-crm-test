@@ -1,0 +1,23 @@
+name: Concierge forms - offline browser rehearsal
+on:
+  push:
+    branches: ["qa/forms-offline-20261215"]
+    paths:
+      - ".github/workflows/forms-offline-browser.yml"
+      - "tests/forms-offline-browser.py"
+      - "tests/fixtures/forms-20261215/**"
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/forms-offline-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python -m pip install --quiet playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python tests/forms-offline-browser.py

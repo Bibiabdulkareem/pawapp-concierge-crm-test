@@ -1,4 +1,4 @@
-/* TEST only. Read-only dashboard assistant using the Smart Reports adapter. */
+/* LIVE. Read-only dashboard assistant using the Smart Reports adapter. */
 window.PawDashboardAssistant=function(api){
 'use strict';
 if(!api.allowed()||document.getElementById('pawAssistantLaunch'))return;
@@ -177,7 +177,7 @@ function mark(){dlg.querySelectorAll('[data-pa-key]').forEach(b=>b.setAttribute(
 async function ask(key,query=''){
  if(!api.allowed()||!dlg.open)return;
  selected=key;lastQuestion=query||questions.find(q=>q[0]===key)?.[document.documentElement.lang==='en'?2:1]||lastQuestion;mark();const ticket=++serial;
- showResult(t('جاري تحديث بيانات TEST…','Refreshing TEST data…'));
+ showResult(t('جاري تحديث بيانات LIVE…','Refreshing LIVE data…'));
  try{await api.refresh();if(ticket!==serial||!dlg.open||!api.allowed())return;answer=response(key,api.report(month));}
  catch(err){if(ticket!==serial||!dlg.open||!api.allowed())return;answer=t('تعذر تحديث البيانات؛ لا يمكن عرض رقم موثوق الآن.','Refresh failed; no reliable figure can be shown now.');}
  showResult(answer);
@@ -227,7 +227,7 @@ function draw(){
  const footer=make('footer','pa-footer'),form=make('form'),wrap=make('div','pa-input-wrap'),input=make('input');input.type='text';input.maxLength=160;input.placeholder=t('اكتبي سؤالك هنا…','Type your question here…');input.setAttribute('aria-label',input.placeholder);wrap.append(input,paSvg('sparkle'));
  const send=make('button','pa-send');send.type='submit';send.setAttribute('aria-label',t('إرسال السؤال','Send question'));send.append(paSvg('send'));form.append(wrap,send);
  form.onsubmit=event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const parsed=parseQuestion(query,month,api.today());lastQuestion=query;if(parsed.key){month=parsed.month;period.value=month;input.value='';ask(parsed.key,query);}else{serial++;selected='';mark();answer=t('ما قدرت أحدد المطلوب من هالسؤال. جربي مثلاً: كم حجز نحتاج للهدف؟ كم عملية مكتملة في شهر 10؟ شكثر حصلنا الشهر اللي طاف؟ حالياً أجاوب عن مؤشرات الشركة العامة فقط، وليس بيانات عميل محدد أو صافي الربح.','I could not identify the metric. Try: How many bookings do we need? How many completed cases in October? How much did we collect last month? I currently cover aggregate company metrics, not individual customers or net profit.');showResult(answer);}};
- const note=make('p','pa-note',t('TEST · للقراءة فقط. الأرقام حسب تاريخ الخدمة، وليست صافي ربح أو إثباتاً بنكياً.','TEST · Read-only. Figures use service date, not net profit or bank evidence.'));
+ const note=make('p','pa-note',t('LIVE · للقراءة فقط. الأرقام حسب تاريخ الخدمة، وليست صافي ربح أو إثباتاً بنكياً.','LIVE · Read-only. Figures use service date, not net profit or bank evidence.'));
  footer.append(form,note);dlg.replaceChildren(header,body,footer);mark();
 }
 launch.onclick=()=>{if(!api.allowed()||!window.PAW_FINANCE_READY)return;month=api.today().slice(0,7);selected='';answer='';lastQuestion='';dlg.showModal();draw();visible();dlg.querySelector('.pa-close').focus();};

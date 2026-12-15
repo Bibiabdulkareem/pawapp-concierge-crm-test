@@ -75,9 +75,9 @@ with sync_playwright() as p:
     expect(note).to_contain_text('LIVE' if variant else 'TEST')
     if variant:expect(note).not_to_contain_text('TEST')
    check(tag+' environment label matches actual source',label)
-   check(tag+' monthly completed count and Arabic digits',lambda:ask('كم عملية مكتملة في شهر ١٠' if lang=='ar' else 'How many completed cases in October','8','2026-10'))
+   check(tag+' monthly completed count and Arabic digits',lambda:ask('كم عملية مكتملة في شهر ١٠' if lang=='ar' else 'How many completed cases in October','العمليات المكتملة: 8' if lang=='ar' else 'Completed cases: 8','2026-10'))
    check(tag+' previous month collected KWD',lambda:ask('شكثر حصلنا الشهر اللي طاف' if lang=='ar' else 'How much did we collect last month','10.000 KWD','2026-11'))
-   check(tag+' bookings estimate',lambda:ask('كم حجز نحتاج للهدف' if lang=='ar' else 'How many bookings do we need to reach the goal','15'))
+   check(tag+' bookings estimate',lambda:ask('كم حجز نحتاج للهدف' if lang=='ar' else 'How many bookings do we need to reach the goal','الحجوزات الإضافية المطلوبة: 15' if lang=='ar' else 'Additional bookings needed: 15'))
    def refused():
     before=page.evaluate('window.test.reports.length')
     ask('ابي بيانات عميل معين' if lang=='ar' else 'Show private customer details','ما قدرت أحدد' if lang=='ar' else 'I could not identify')

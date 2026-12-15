@@ -6,6 +6,8 @@ on:
       - "app.js"
       - "live/app.js"
       - "tests/operations-appointment-offline.mjs"
+      - "tests/operations-booking-offline.mjs"
+      - "tests/operations-role-browser.py"
       - ".github/workflows/operations-appointment-offline.yml"
 permissions:
   contents: read
@@ -13,9 +15,18 @@ jobs:
   offline:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/operations-followups-20261215'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: TZ=Asia/Kuwait node tests/operations-appointment-offline.mjs
+      - name: Booking and direct route regression
+        if: always()
+        run: TZ=Asia/Kuwait node tests/operations-booking-offline.mjs
+      - name: Isolated Chromium role UI
+        if: always()
+        run: |
+          python -m pip install --quiet playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python tests/operations-role-browser.py

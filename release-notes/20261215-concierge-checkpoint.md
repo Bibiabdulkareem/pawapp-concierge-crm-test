@@ -17,3 +17,8 @@
 4. Verify social integrations individually: TikTok, Meta/IG/FB, WhatsApp, Snap, YouTube, Google Ads; app store/GA4/downloads and CRM attribution. Actual read evidence before connected claim.
 5. First daily marketing report: spend, impressions, clicks, platform conversions, downloads, paid customers, acquisition cost, revenue/commission; unknown vs zero; avoid double counting.
 6. Mark completed items after evidence; no financial calculations, settlements or source data modifications. All LIVE changes require scoped approval.
+
+## Verified update — 15 December 2026, 16:04 Kuwait
+- VERIFIED: first offline gate suite succeeded on commit 5dae3a7c3830aa2aa64ebc9fcddeb47345fe1af9, Actions run 49545704488, job 152546319601. Syntax, wrong environment, disabled callback, unauthorized worker, region/IP mismatch, report parsing and empty/error distinction passed. No real network/provider access.
+- BLOCKED: no new support reply confirming Seoul found in PawApp email search. No LIVE activation.
+- PENDING: complete mocked callback/session/replay suite (previous attempt to save extended test was interrupted; branch inspection confirmed it was not saved); actual regional runtime/IP preflight and provider report remain unverified. After isolated tests, move to remaining forms and operations checks while support confirmation is outstanding.

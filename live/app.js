@@ -1028,7 +1028,7 @@ window.sourceLabel = function(src){
         catch{result={data:{status:false,error_code:'connection_error'},error:null};}
         const at=Date.now(),code=result.data?.error_code;
         if(result.error||(!result.data?.status&&code!=='customer_not_found')||(result.data?.status&&(!result.data.data?.customer||!Array.isArray(result.data.data?.pet_ids)))){
-          state.blockedUntil=at+(code==='rate_limited'?300000:60000);state.blockedCode=code||'connection_error';
+          state.blockedUntil=at+(code==='request_busy'?6000:code==='rate_limited'?300000:60000);state.blockedCode=code||'connection_error';
           return {at,result:result.data?.status&&!result.error?{data:{status:false,error_code:'connection_error'},error:null}:result};
         }
         const record={at,result};state.cache.set(phone,record);
@@ -1041,15 +1041,14 @@ window.sourceLabel = function(src){
     function crmPetLookupInvalidate(phone){const ctx=crmPetLookupState();if(ctx)ctx.state.cache.delete(phone);}
 
     function crmCombinedPets(metrics,petData,cards){
-      const local=petData?.loaded?petData.pets.filter(p=>p.verified!==false):[];
-      const localIds=new Set(local.map(p=>String(p.id)));
-      const activeCards=new Map();
-      for(const c of cards||[])if(c.subscription?.status==='active'&&c.pet_id_number!=null&&String(c.pet_id_number).trim())activeCards.set(String(c.pet_id_number),c);
-      const external=[...activeCards.values()];
+      // Counts describe distinct sources, not a deduplicated total of animals.
+      const localIds=new Set(petData?.loaded?petData.pets.map(p=>String(p.id)):[]);
+      const uniqueCards=new Map();
+      for(const c of cards||[])if(c.pet_id_number!=null&&String(c.pet_id_number).trim())uniqueCards.set(String(c.pet_id_number),c);
+      const external=[...uniqueCards.values()];
+      const active=external.filter(c=>c.subscription?.status==='active').length;
       const overlap=external.filter(c=>c.linked_pet_id&&localIds.has(String(c.linked_pet_id))).length;
-      // Historical counts are estimates; do not add them separately to named pets.
-      const extra=external.length-overlap;
-      return {count:metrics.count+extra,active:external.length,extra,overlap,approximate:metrics.approximate||extra>0&&(metrics.count>0||!petData?.loaded),unknown:metrics.unknown&&extra===0};
+      return {count:metrics.count,approximate:metrics.approximate,unknown:metrics.unknown,totalCards:external.length,active,overlap,unmatched:external.length-overlap};
     }
     function crmExternalCount(phone,metrics,petData){
       const cached=crmExternalPetCounts.get(phone);
@@ -1354,7 +1353,7 @@ window.sourceLabel = function(src){
         kpi(t('إنفاق العميل حسب السجلات','Customer spend per records'),cash(sum.paid),'','trend');
         kpi(t('المبالغ المستحقة المعروفة','Known outstanding'),crmOutstandingLabel(metrics,t,F),sum.unpaid>0n||sum.unknownCount||metrics.unpriced?'due':'','wallet');
         kpi(t('حصة PawApp المحسوبة','Calculated PawApp share'),cash(sum.paw),'share','share');
-        petKpi=kpi(t('عدد الحيوانات','Pet count'),crmPetCountLabel(metrics,t),'pet','pets');petLabel=node('small',t('سجل الكونسيرج','Concierge registry'),'hint',petKpi.parentElement);
+        petKpi=kpi(t('حيوانات الكونسيرج','Concierge pets'),crmPetCountLabel(metrics,t),'pet','pets');petLabel=node('small',t('سجل الكونسيرج','Concierge registry'),'hint',petKpi.parentElement);
         kpi(t('آخر خدمة مؤرخة','Last dated service'),dated[0]?.service_date||'—','date','date');
         const fin=node('details',undefined,'crm-section');node('summary',t('تفاصيل الحسابات','Financial details'),'',fin);
         for(const [label,value] of [[t('قيمة الخدمات والنقل','Service & transport value'),sum.total],[t('حصة مقدمي الخدمات','Provider share'),sum.provider],[t('حصة PawApp المحصلة حسب السجلات','PawApp collected per records'),sum.pawCollected],[t('دفعات موثقة في السجل','Recorded payment entries'),sum.recordedPaid],[t('سداد حسب الحالة التاريخية','Paid by historical status'),sum.legacyPaid]])node('p',label+': '+cash(value),'hint',fin);
@@ -1367,7 +1366,7 @@ window.sourceLabel = function(src){
         const m=crmCustomerMetrics(active,current);
         const total=externalCards===null?null:crmCombinedPets(m,current,externalCards);
         if(petKpi)petKpi.textContent=crmPetCountLabel(total||m,t);
-        if(petLabel)petLabel.textContent=total?t('الكونسيرج: ','Concierge: ')+m.count+' · '+t('بطاقات فعالة: ','Active cards: ')+total.active+(total.overlap?' · '+t('مرتبطة: ','Linked: ')+total.overlap:''):t('سجل الكونسيرج فقط','Concierge registry only');
+        if(petLabel)petLabel.textContent=total?t('Pet ID: ','Pet ID: ')+total.totalCards+' · '+t('فعالة: ','Active: ')+total.active:t('سجل الكونسيرج فقط','Concierge registry only');
         if(total&&phone){crmExternalPetCounts.set(phone,{at:externalCheckedAt||Date.now(),cards:externalCards.map(c=>({pet_id_number:c.pet_id_number,subscription:{status:c.subscription?.status},linked_pet_id:c.linked_pet_id}))});}
       }
       // LIVE only: PawApp Pet ID is an external read-only source.
@@ -1396,7 +1395,8 @@ window.sourceLabel = function(src){
           phone_invalid:['رقم الهاتف غير صالح للبحث.','Invalid phone number.'],
           live_key_missing_or_invalid:['مفتاح LIVE غير مهيأ. راجعي الإدارة.','LIVE key is not configured. Contact administration.'],
           upstream_key_rejected:['تعذر قبول مفتاح الربط من PawApp.','PawApp rejected the connection key.'],
-          rate_limited:['تم بلوغ حد الطلبات؛ حاولي لاحقاً.','Request limit reached; try again later.'],
+          request_busy:['جاري حماية الاتصال من الطلبات المتزامنة. حاولي بعد 6 ثوانٍ.','Another lookup has just used the request slot. Try again after 6 seconds.'],
+          rate_limited:['تم بلوغ حد طلبات PawApp؛ حاولي لاحقاً.','PawApp request limit reached; try again later.'],
           phone_mismatch:['تعذر تأكيد تطابق رقم الهاتف.','Could not verify matching phone number.'],
           environment_mismatch:['بيئة الربط غير مطابقة لـ LIVE.','Connection environment is not LIVE.']
         };
@@ -1494,7 +1494,7 @@ window.sourceLabel = function(src){
               if(typeof sub.auto_renew==='boolean')node('p',t('التجديد التلقائي: ','Auto-renew: ')+(sub.auto_renew?t('نعم','Yes'):t('لا','No')),'hint',more);
               if(!sub.plan_ar&&!sub.plan_en&&!sub.start_date&&!sub.end_date&&typeof sub.auto_renew!=='boolean')node('p',t('لا توجد تفاصيل إضافية.','No additional details.'),'hint',more);
             }
-            node('p',t('البطاقات الفعالة فقط تدخل في العدد الإجمالي التقديري؛ البطاقة المرتبطة بحيوان داخلي لا تُحسب مرتين. لا تتغير حسابات الكونسيرج.','Only active cards contribute to the combined estimate; linked internal pets are not counted twice. Concierge accounts are unchanged.'),'hint',content);
+            node('p',t('عدد حيوانات الكونسيرج منفصل عن عدد بطاقات Pet ID. قد تخص البطاقة حيواناً مسجلاً مسبقاً؛ لا نجمع العددين قبل التحقق. لا تتغير حسابات الكونسيرج.','Concierge pets and Pet ID cards are counted separately. A card may belong to an existing pet; the counts are not added without verification. Concierge accounts are unchanged.'),'hint',content);
             button(t('تحديث البطاقات','Refresh cards'),()=>loadExternal(true),content);
           }catch{
             if(alive()){externalCards=null;crmExternalPetCounts.delete(phone);updateCombinedCount();content.replaceChildren();node('p',errorText('connection_error'),'hint',content);button(t('إعادة المحاولة','Retry'),()=>loadExternal(true),content);}

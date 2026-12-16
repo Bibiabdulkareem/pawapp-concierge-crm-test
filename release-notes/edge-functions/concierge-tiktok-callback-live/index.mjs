@@ -100,15 +100,32 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
      to=new Date(midnight-86400000).toISOString().slice(0,10);
      q.set("start_date",from);q.set("end_date",to);
     }
-    const rr=await req(API+"report/integrated/get/?"+q,{headers:{"Access-Token":token,Accept:"application/json"}}),body=await rr.json().catch(()=>null);
+    const originalMetrics=q.get("metrics");
+    q.set("metrics",JSON.stringify([...JSON.parse(originalMetrics),"currency"]));
+    async function readReport(){
+     const reply=await req(API+"report/integrated/get/?"+q,{headers:{"Access-Token":token,Accept:"application/json"}});
+     return {reply,data:await reply.json().catch(()=>null)};
+    }
+    let response=await readReport();
+    // Optional metric compatibility only: no retry on permission denial or 403.
+    if([200,400].includes(response.reply.status)&&response.data?.code===40002){
+     log("tiktok_currency_metric_unavailable",{...diagnostic(response.reply,response.data,[token,c.key,c.worker,c.secret]),period});
+     q.set("metrics",originalMetrics);
+     const again=await probe();if(!gate(c,env("SB_REGION"),again))return {status:"authorized",reportStatus:"egress_unverified"};
+     response=await readReport();
+    }
+    const rr=response.reply,body=response.data;
     const report=rr.ok?parseReport(body,c.account):null;
     log("tiktok_period_report",{...diagnostic(rr,body,[token,c.key,c.worker,c.secret]),period,reportKind:report?.kind||null,publicIp:p.publicIp});
     if(!report)return {status:"authorized",reportStatus:"provider_unavailable"};
     const integer=v=>v!=null&&/^\d+$/.test(String(v))&&Number.isSafeInteger(Number(v))?Number(v):null;
     const m=report.metrics,rawSpend=m?Number(m.spend):null,impressions=integer(m?.impressions),clicks=integer(m?.clicks);
     if(m&&(!Number.isFinite(rawSpend)||impressions===null||clicks===null))return {status:"authorized",reportStatus:"invalid_metrics"};
-    if(period==="maximum"&&m)accountMeta=await metadata();
-    const currency=accountMeta?.currency??null;
+    const suppliedCurrency=body?.data?.list?.[0]?.metrics?.currency;
+    const reportCurrency=typeof suppliedCurrency==="string"&&/^[A-Z]{3}$/.test(suppliedCurrency)?suppliedCurrency:null;
+    if(period==="maximum"&&m&&!reportCurrency)accountMeta=await metadata();
+    const currency=reportCurrency&&accountMeta?.currency&&reportCurrency!==accountMeta.currency?null:reportCurrency??accountMeta?.currency??null;
+    log("tiktok_currency_verification",{period,verified:currency!==null,source:currency===null?"unavailable":reportCurrency?"report":"account_metadata",currency:currency??null});
     return {status:"connected",period,currency,currencyVerified:currency!==null,reportKind:report.kind,from,to,spend:currency?rawSpend:null,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
    }catch{return {status:"authorized",reportStatus:"unavailable"};}
   })();

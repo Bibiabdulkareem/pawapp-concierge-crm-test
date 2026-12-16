@@ -59,6 +59,41 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
  }
  async function regional(c,input){const r=await req(CALLBACK,{method:"POST",headers:{...service(c),"x-region":REGION,"x-paw-worker":c.worker},body:JSON.stringify(input)});if(r.headers.get("x-sb-edge-region")!==REGION)throw Error("unverified_gateway_region");return r.json();}
  function diagnostic(r,b,redact){const safe=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{5,120}$/.test(x)&&!redact.some(v=>v&&x.includes(v))?x:null;return {httpStatus:r.status,code:Number.isInteger(b?.code)?b.code:null,requestId:safe(b?.request_id)||safe(r.headers.get("x-tt-logid")),bodyType:b===null?"non_json_or_empty":"json"};}
+ const periods=new Set(["maximum","last_30d","last_90d"]);
+ const reading=new Map();
+ async function reportMetrics(c,period){
+  if(!periods.has(period))return {status:"invalid_period"};
+  if(!c.enabled||!c.confirmed||!c.key||!c.worker||!/^\d{5,32}$/.test(c.account||"")||! /^[A-Z]{3}$/.test(c.currency||""))return {status:"configuration_required"};
+  const token=await db(c,PROJECT+"/rest/v1/rpc/pawapp_tiktok_reporting_token",{method:"POST",body:JSON.stringify({p_account:c.account})});
+  if(token===null)return {status:"authorization_required"};
+  if(typeof token!=="string"||!token||token.length>4096)return {status:"authorized",reportStatus:"credentials_unavailable"};
+  const pending=reading.get(period);if(pending)return pending;
+  const run=(async()=>{
+   try{
+    const p=await probe();if(!gate(c,env("SB_REGION"),p))return {status:"authorized",reportStatus:"egress_unverified"};
+    const q=new URLSearchParams({advertiser_id:c.account,service_type:"AUCTION",report_type:"BASIC",data_level:"AUCTION_ADVERTISER",dimensions:JSON.stringify(["advertiser_id"]),metrics:JSON.stringify(["spend","impressions","clicks","video_play_actions"]),page:"1",page_size:"10"});
+    let from=null,to=null;
+    if(period==="maximum")q.set("query_lifetime","true");
+    else{
+     const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kuwait",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(clock());
+     const get=k=>Number(parts.find(x=>x.type===k)?.value);
+     const midnight=Date.UTC(get("year"),get("month")-1,get("day"));
+     from=new Date(midnight-(period==="last_30d"?30:90)*86400000).toISOString().slice(0,10);
+     to=new Date(midnight-86400000).toISOString().slice(0,10);
+     q.set("start_date",from);q.set("end_date",to);
+    }
+    const rr=await req(API+"report/integrated/get/?"+q,{headers:{"Access-Token":token,Accept:"application/json"}}),body=await rr.json().catch(()=>null);
+    const report=rr.ok?parseReport(body,c.account):null;
+    log("tiktok_period_report",{...diagnostic(rr,body,[token,c.key,c.worker,c.secret]),period,reportKind:report?.kind||null,publicIp:p.publicIp});
+    if(!report)return {status:"authorized",reportStatus:"provider_unavailable"};
+    const integer=v=>v!=null&&/^\d+$/.test(String(v))&&Number.isSafeInteger(Number(v))?Number(v):null;
+    const m=report.metrics,spend=m?Number(m.spend):null,impressions=integer(m?.impressions),clicks=integer(m?.clicks);
+    if(m&&(!Number.isFinite(spend)||impressions===null||clicks===null))return {status:"authorized",reportStatus:"invalid_metrics"};
+    return {status:"connected",period,currency:c.currency,reportKind:report.kind,from,to,spend,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
+   }catch{return {status:"authorized",reportStatus:"unavailable"};}
+  })();
+  reading.set(period,run);try{return await run;}finally{reading.delete(period);}
+ }
  async function exchange(c,input){
   if(!ready(c)||!UUID.test(input.state||"")||typeof input.code!=="string"||!input.code||input.code.length>2048)return {status:"blocked"};
   const p=await probe();if(!gate(c,env("SB_REGION"),p))return {status:"egress_not_confirmed"};
@@ -97,11 +132,18 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
   try{
    if(request.method==="POST"){
     const input=await request.json().catch(()=>null),action=input?.action;
-    if(action==="internal_probe"||action==="internal_exchange"){
+    if(action==="internal_probe"||action==="internal_exchange"||action==="internal_metrics"){
      if(!equalSecret(request.headers.get("x-paw-worker"),c.worker)||env("SB_REGION")!==REGION)return json({status:"forbidden"},403);
-     return json(action==="internal_probe"?await probe():await exchange(c,input));
+     return json(action==="internal_probe"?await probe():action==="internal_metrics"?await reportMetrics(c,input.period):await exchange(c,input));
     }
     const who=await identify(c,request.headers.get("Authorization"));if(!who)return json({status:"forbidden"},403);
+    if(action==="metrics"){
+     if(!periods.has(input.period))return json({status:"invalid_period"},400);
+     const active=await db(c,PROJECT+"/rest/v1/rpc/test_marketing_oauth_session_active",{method:"POST",body:JSON.stringify({p_user_id:who.id,p_session_id:who.s})});
+     if(active!==true)return json({status:"forbidden"},403);
+     if((await db(c,connections+"?select=connected_at&limit=1")).length===0)return json({status:"authorization_required"});
+     try{return json(await regional(c,{action:"internal_metrics",period:input.period}));}catch{return json({status:"authorized",reportStatus:"unavailable"});}
+    }
     if(action==="status"){
      const r=await db(c,connections+"?select=connected_at&limit=1");
      if(r.length)return json({status:"authorized"});

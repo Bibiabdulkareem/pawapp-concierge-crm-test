@@ -69,6 +69,7 @@ function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12
     }
     return out(state?[state]:[]);
    }
+   if(u.pathname==='/rest/v1/rpc/pawapp_tiktok_reporting_token'){assert.equal(body.p_account,'12345');return out(connection?fakeToken:null);}
    if(u.pathname==='/rest/v1/rpc/test_store_tiktok_connection'){assert.equal(body.token,fakeToken);assert.deepEqual(body.advertisers,['12345']);connection={connected_at:fixed.toISOString()};return new Response(null,{status:204});}
   }
   if(u.origin==='https://business-api.tiktok.com'){
@@ -85,7 +86,7 @@ function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12
  };
  worker=createHandler(n=>n==='SB_REGION'?'ap-northeast-2':map[n],f,()=>fixed,x=>logs.push(x));
  const h=createHandler(n=>n==='SB_REGION'?'ap-south-1':map[n],f,()=>fixed,x=>logs.push(x));
- return {h,logs,count:()=>({exchanges,reports,regionalCalls,connected:!!connection}),post:action=>h(new Request(CALLBACK,{method:'POST',headers:{Authorization:auth},body:JSON.stringify({action})}))};
+ return {h,logs,count:()=>({exchanges,reports,regionalCalls,connected:!!connection}),post:(action,extra={})=>h(new Request(CALLBACK,{method:'POST',headers:{Authorization:auth},body:JSON.stringify({action,...extra})}))};
 }
 async function begin(t){
  const response=await t.post('start');assert.equal(response.status,200);
@@ -127,3 +128,11 @@ for(const ids of [['54321','67890'],[],['12345',null],[12345],['12345','invalid'
  assert.equal(t.count().exchanges,1);assert.equal(t.count().reports,0);assert.equal(t.count().connected,false);
 }
 console.log('PASS approved advertiser in multi-account response; only approved advertiser stored and queried, invalid/missing advertiser rejected, no replay');
+
+const persistent=harness();await persistent.h(new Request(await begin(persistent)));
+const report=await (await persistent.post('metrics',{period:'maximum'})).json();
+assert.equal(report.status,'connected');assert.equal(report.period,'maximum');assert.equal(report.spend,1);assert.equal(report.impressions,100);assert.equal(report.clicks,2);
+assert.equal(persistent.count().exchanges,1);assert.equal(persistent.count().reports,2);
+const noToken=harness();assert.equal((await (await noToken.post('metrics',{period:'maximum'})).json()).status,'authorization_required');
+assert.equal(noToken.count().reports,0);
+console.log('PASS saved token report without reauthorization');

@@ -8,10 +8,18 @@ jobs:
   offline:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/social-persistent-20261217'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: node tests/tiktok-live-gates.mjs
       - run: node tests/snap-persistent.mjs
+      - name: Test migration and access controls on disposable local database
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createdb pawapp_fixture
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d pawapp_fixture -f tests/social-persistent-db.sql
+      - run: python -m pip install playwright
+      - run: python -m playwright install chromium
+      - run: python tests/social-persistent-browser.py

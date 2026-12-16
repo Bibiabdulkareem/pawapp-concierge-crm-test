@@ -108,6 +108,19 @@ with sync_playwright() as p:
     expect(result).not_to_contain_text('Newest test customer')
     page.evaluate("window.PAWAPP_AUTH.access.role='admin';document.body.dataset.pawRole='admin'")
    check(tag+' customer identity admin only',no_customer_identity)
+   def downgrade():
+    ask('آخر عميل تم تسجيله هذا الشهر' if lang=='ar' else 'Last registered customer this month','Newest test customer')
+    page.evaluate("window.PAWAPP_AUTH.access.role='accountant';document.body.dataset.pawRole='accountant'")
+    expect(result).to_contain_text('للأدمن فقط' if lang=='ar' else 'Admin only')
+    expect(result).not_to_contain_text('Newest test customer')
+    page.evaluate("window.PAWAPP_AUTH.access.role='admin';document.body.dataset.pawRole='admin'")
+   check(tag+' rendered identity cleared on downgrade',downgrade)
+   def registration():
+    m=page.evaluate("window.PawAssistantCustomerMetrics(window.syntheticCases,'2026-12','2026-12-16',{identify:true})")
+    assert m['registered']==1 and m['last']['day']=='2026-12-16' and m['total']==3 and m['unidentified']==1,m
+    m=page.evaluate("window.PawAssistantCustomerMetrics(window.syntheticCases,'2026-10','2026-12-16',{identify:false})")
+    assert m['registered']==1 and m['last'] is None,m
+   check(tag+' deduplicated first registration and Kuwait day',registration)
    def refused():
     before=page.evaluate('window.test.reports.length')
     ask('ابي بيانات عميل معين' if lang=='ar' else 'Show private customer details','ما قدرت أحدد' if lang=='ar' else 'I could not identify')

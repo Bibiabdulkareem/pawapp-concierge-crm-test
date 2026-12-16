@@ -1,4 +1,37 @@
 /* LIVE. Read-only dashboard assistant using the Smart Reports adapter. */
+
+// Read-only CRM summary. No external Pet ID calls; no list of customer identities.
+window.PawAssistantCustomerMetrics=function(cases,month,today,{identify=false}={}){
+ const F=window.PawFinanceCore;
+ if(!F||!Array.isArray(cases)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return null;
+ const groups=new Map(),unidentified=new Set();
+ const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuwait',year:'numeric',month:'2-digit',day:'2-digit'});
+ const dayOf=ts=>{if(!ts||!Number.isFinite(Date.parse(ts)))return null;const p=fmt.formatToParts(new Date(ts));return ['year','month','day'].map(k=>p.find(x=>x.type===k).value).join('-')};
+ for(const row of cases){
+  if(row.workflow_status==='cancelled')continue;
+  const phone=F.validPhone(row.client_phone);
+  if(!phone){unidentified.add(String(row.id));continue;}
+  if(!groups.has(phone))groups.set(phone,{first:null,uncertain:false,yes:false,no:false,unknown:false,served:false});
+  const g=groups.get(phone),day=dayOf(row.created_at);
+  if(!day)g.uncertain=true;
+  else if(day<=today){const time=Date.parse(row.created_at),id=String(row.id);
+   if(!g.first||time<g.first.time||(time===g.first.time&&id.localeCompare(g.first.id,'en',{numeric:true})<0))g.first={time,day,id,name:identify?String(row.client_name||'').trim():''};
+  }
+  if(row.has_pet_id===true)g.yes=true;else if(row.has_pet_id===false)g.no=true;else g.unknown=true;
+  if(typeof row.service_date==='string'&&row.service_date.slice(0,7)===month&&row.service_date.slice(0,10)<=today)g.served=true;
+ }
+ let registered=0,served=0,yes=0,no=0,unknown=0,periodYes=0,uncertainRegistration=0,last=null;
+ for(const g of groups.values()){
+  if(g.served)served++;
+  if(g.yes){yes++;if(g.served)periodYes++;}else if(g.no&&!g.unknown)no++;else unknown++;
+  if(g.uncertain||!g.first){uncertainRegistration++;continue;}
+  if(g.first.day.slice(0,7)!==month)continue;
+  registered++;
+  if(identify&&(!last||g.first.time>last.time||(g.first.time===last.time&&g.first.id.localeCompare(last.id,'en',{numeric:true})>0)))last=g.first;
+ }
+ return {total:groups.size,registered,served,yes,no,unknown,periodYes,unidentified:unidentified.size,uncertainRegistration,last:identify&&last?{name:last.name,day:last.day}:null};
+};
+
 window.PawDashboardAssistant=function(api){
 'use strict';
 if(!api.allowed()||document.getElementById('pawAssistantLaunch'))return;
@@ -9,7 +42,7 @@ const questions=[
  ['summary','ملخص أداء الشركة هذا الشهر','Company performance summary'],['earned','كم حصة PawApp؟','Paid-scope PawApp share'],
  ['collected','كم تم تحصيله؟','Collected share'],['target','كم تبقى على الهدف الشهري؟','How far from the monthly target?'],
  ['provider','أكثر شركة تحقق لنا إيرادات','Top provider by paid-scope share'],['services','أكثر خدمة عليها طلب','Most requested service'],['staff','أداء الموظفات','Employee performance'],
- ['customers','العملاء الجدد والمتكررون','New and returning customers'],['bookings','كم حجز نحتاج لتحقيق الهدف؟','Bookings needed to reach target'],['followup','شنو يحتاج متابعة الحين؟','What needs attention now?'],['review','شنو يحتاج مراجعة مالية؟','What needs financial review?']
+ ['customer_total','كم عدد العملاء المسجلين؟','Total registered customers'],['last_customer','آخر عميل تم تسجيله','Last registered customer'],['pet_id_customers','كم عميل عنده Pet ID؟','How many customers have Pet ID'],['monthly_cost','كم التكلفة لهذا الشهر؟','Monthly cost'],['customers','العملاء الجدد والمتكررون','New and returning customers'],['bookings','كم حجز نحتاج لتحقيق الهدف؟','Bookings needed to reach target'],['followup','شنو يحتاج متابعة الحين؟','What needs attention now?'],['review','شنو يحتاج مراجعة مالية؟','What needs financial review?']
 ];
 
 const css=make('style');
@@ -73,7 +106,7 @@ const mascot=make('img');mascot.src='data:image/webp;base64,UklGRjBdAABXRUJQVlA4
 const dlg=make('dialog');dlg.id='pawAssistantDialog';dlg.setAttribute('aria-labelledby','paTitle');
 document.body.append(launch,dlg);
 let month='',selected='',answer='',lastQuestion='',serial=0;
-function visible(){launch.hidden=!(api.allowed()&&window.PAW_FINANCE_READY&&e('dashboard')?.classList.contains('active')&&!dlg.open&&!document.querySelector('.modalBg.show'));if(!api.allowed()&&dlg.open)dlg.close();}
+function visible(){launch.hidden=!(api.allowed()&&window.PAW_FINANCE_READY&&e('dashboard')?.classList.contains('active')&&!dlg.open&&!document.querySelector('.modalBg.show'));if(!api.allowed()&&dlg.open)dlg.close();else if(dlg.open&&selected==='last_customer'&&!api.canIdentifyCustomer?.()){serial++;answer=t('اسم آخر عميل متاح للأدمن فقط.','Admin only: customer name.');showResult(answer);}}
 function response(key,r){
  const money=api.cash,none=t('لا توجد بيانات مؤهلة لهذه الفترة.','No eligible data for this period.');
  const top=r.providers[0],date=d=>d.split('-').reverse().join('/'),period=date(r.from)+' — '+date(r.to);
@@ -92,6 +125,10 @@ function response(key,r){
  case 'provider':lines=top&&top.paw>0n?[top.name||t('غير محدد','Unspecified'),t('الحصة من المدفوع: ','Paid-scope share: ')+money(top.paw),t('العمليات المدفوعة: ','Paid cases: ')+top.cases.size]:[none];break;
  case 'services':{const svc=r.services?.[0];lines=svc&&svc.cases.size?[svc.name||t('غير محددة','Unspecified'),t('عدد الطلبات غير الملغاة: ','Non-cancelled requests: ')+svc.cases.size,t('المكتملة: ','Completed: ')+svc.completed]:[none];break;}
  case 'staff':lines=r.staff.length?r.staff.map(g=>(g.name||t('غير معيّن','Unassigned'))+' · '+g.completed+' '+t('مكتملة','completed')+' · '+money(g.fee)+' · '+g.followOverdue+' '+t('متابعة متأخرة','overdue')+(r.employeeGoalsAvailable&&g.goal>0n?' · '+api.goalPercent(g.fee,g.goal).toFixed(1)+'% '+t('من الهدف','of target'):'')):[none];break;
+ case 'customer_total':{const x=r.customerSummary;if(!x)return t('بيانات العملاء غير متاحة.','Customer data unavailable.');return [t('إجمالي العملاء المسجلين: ','Total recorded customers: ')+x.total,t('حسب أرقام الهواتف المختلفة في كل سجلات الكونسيرج غير الملغاة.','Distinct valid phones across non-cancelled Concierge records.'),t('الشهر المحدد: ','Selected month: ')+month,t('عملاء سجلت لهم أول عملية في الشهر: ','First recorded case in month: ')+x.registered,t('عملاء لديهم خدمات في الفترة: ','Customers with services in period: ')+x.served,t('عمليات بلا هاتف صالح (مستبعدة): ','Cases without valid phone (excluded): ')+x.unidentified,...(x.uncertainRegistration?[t('عملاء بتاريخ تسجيل غير مؤكد: ','Uncertain registration date: ')+x.uncertainRegistration]:[])].join('\n');}
+ case 'last_customer':{if(!api.canIdentifyCustomer?.())return t('اسم آخر عميل متاح للأدمن فقط.','Admin only: customer name.');const x=r.customerSummary;if(!x)return t('بيانات العملاء غير متاحة.','Customer data unavailable.');return [t('آخر عميل جديد في الشهر المحدد: ','Latest newly recorded customer in selected month: ')+month,...(x.last?[t('الاسم: ','Name: ')+(x.last.name||t('غير محدد','Unspecified')),t('تاريخ أول سجل: ','First recorded case date: ')+date(x.last.day)]:[t('لا يوجد تسجيل جديد مؤكد في هذه الفترة.','No confirmed new registration in this period.')]),t('حسب أول سجل في الكونسيرج، وقد يكون سجلاً مستورداً؛ وليس تسجيل التطبيق الخارجي.','Based on the first Concierge record, which may be imported; not external app signup.')].join('\n');}
+ case 'pet_id_customers':{const x=r.customerSummary;if(!x)return t('بيانات Pet ID المسجلة غير متاحة.','Recorded Pet ID data unavailable.');return [t('العملاء المسجل لديهم Pet ID: ','Customers marked as having Pet ID: ')+x.yes,t('العملاء المسجل أنهم لا يملكون Pet ID: ','Customers marked as not having Pet ID: ')+x.no,t('الحالة غير مؤكدة: ','Unknown status: ')+x.unknown,t('منهم لديهم خدمات في الشهر المحدد: ','Marked as having Pet ID with services in selected month: ')+x.periodYes,t('حسب السجلات الحالية لكل عميل. ليست إحصاء البطاقات أو الاشتراكات الفعالة في PawApp.','Based on current CRM indicators per customer, not verified PawApp cards or active subscriptions.')].join('\n');}
+ case 'monthly_cost':{const a=r.total.provider,b=r.total.providerPaid;if(typeof a!=='bigint'||typeof b!=='bigint')return t('بيانات تكلفة مقدمي الخدمات غير متاحة.','Provider cost data unavailable.');return [period,t('حصة مقدمي الخدمات من العمليات المدفوعة: ','Provider share of paid-scope services: ')+money(a),t('المدفوع المسجل لمقدمي هذه الخدمات: ','Recorded payments to providers for those services: ')+money(b),t('الفترة حسب تاريخ الخدمة لا تاريخ التحويل. هذه ليست إجمالي مصاريف الشركة؛ الرواتب والإعلانات تحتاج سجلات منفصلة.','Service-date period, not transfer date. This is not total company expenses; payroll and advertising require separate records.')].join('\n');}
  case 'customers':lines=[t('عملاء جدد حسب أول خدمة مسجلة: ','New recorded customers: ')+r.stats.fresh.size,t('عملاء متكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات دون رقم صالح: ','Cases without valid phone: ')+r.stats.unknownPhone];break;
  case 'bookings':{const x=r.bookingEstimate;lines=x?[t('متوسط الحصة الفعلية: ','Actual average share: ')+(x.avg===null?'—':money(x.avg)),t('الحجوزات الإضافية المطلوبة: ','Additional bookings needed: ')+(x.needed===null?'—':String(x.needed)),t('المطلوب يومياً: ','Needed per day: ')+(x.daily===null?'—':String(x.daily)),r.target.days===0?t('انتهت الفترة؛ لا توجد أيام متبقية.','Period ended; no days remaining.'):x.needed===null?t('لا يوجد متوسط صالح؛ استخدمي حاسبة الهدف لإدخال متوسط افتراضي.','No valid average; use the target calculator to enter an assumption.'):t('تقدير وفق متوسط الحصة الفعلية، وليس سعر العميل.','Estimate based on actual average share, not customer price.')]:[t('بيانات الهدف غير متاحة.','Target unavailable.')];break;}
  case 'followup':{const x=r.followupNow||{},n=v=>v==null?'—':String(v);return [t('المتابعات الحالية — ','Current follow-ups — ')+date(api.today()),t('العمليات التي تحتاج متابعة: ','Distinct cases needing follow-up: ')+n(x.urgent),t('الإجراءات المالية: ','Financial actions: ')+n(x.finance),t('المواعيد: ','Appointments: ')+n(x.appointments),t('البيانات الناقصة: ','Missing information: ')+n(x.missing),t('قد تظهر العملية في أكثر من فئة. قائمة استكمال بيانات الحيوانات منفصلة.','Cases may appear in multiple categories. The pet information queue is separate.')].join('\n');}
@@ -108,6 +145,10 @@ function classify(q){
  if(!v)return '';
  // Only answer supported aggregate questions, not named customers/providers or unsupported periods.
  const aliases={
+ customer_total:['عدد العملاء','كم عدد العملاء','اجمالي العملاء','كم عميل','كم عميل عندنا','كم عدد عملائنا','عدد الزبائن','total customers','customer count','total registered customers','how many customers','how many customers do we have'],
+ last_customer:['اخر عميل تم تسجيله','اخر عميل سجل','منو اخر عميل سجل','منو اخر عميل تم تسجيله','من هو اخر عميل','اخر عميل','اخر زبون سجل','last registered customer','latest registered customer','who is the last registered customer','last customer'],
+ pet_id_customers:['كم عميل عنده بت id','كم عميل عنده pet id','كم عميل عنده بيت id','كم عميل عنده بت اي دي','كم عميل عنده بيت اي دي','عدد العملاء اللي عندهم pet id','عدد العملاء الذين لديهم pet id','how many customers have pet id','pet id customers'],
+ monthly_cost:['كم التكلفة','كم التكلفه','التكلفة','التكلفه','كم كلفتنا الخدمات','تكلفة الخدمات','تكلفة مقدمي الخدمات','كم التكلفة الشهرية','monthly cost','monthly service cost','provider cost','how much did services cost'],
  summary:['ملخص','ملخص الشركة','ملخص اداء الشركة','ملخص الشهر','company summary','summary','overview'],
  earned:['كم حصتنا','كم عمولة pawapp','كم حصة باو اب','حصة pawapp','earned share','pawapp share','كم الحصة المكتسبة'],
  collected:['كم حصلنا','كم محصل','كم تم التحصيل','التحصيل','collected','collected share'],
@@ -125,6 +166,11 @@ function classify(q){
  // Match common natural phrasings after removing polite/request filler only.
  const p=v.replace(/^(?:(?:ممكن|لو سمحت|بليز|ابي|ابغي|عطني|عطيني|قولي|قول لي|احسب لي|طلع لي|وريني|please|can you|tell me|show me)\s+)+/,'').replace(/\s+(?:عندنا|لنا|بالكونسيرج|في الكونسيرج|in concierge|please)$/,'').trim();
  const patterns=[
+ ['last_customer',/^(?:منو |من هو |من |شنو )?اخر (?:عميل|زبون)(?: (?:تم تسجيله|سجل|تسجل|مسجل|جديد))?$/],
+ ['pet_id_customers',/^(?:كم|شكثر|اشكثر|عدد) (?:عدد )?(?:ال)?(?:عميل|عملاء|زبون|زبائن)(?: (?:اللي|الي|الذين))? (?:عنده|عندهم|لديه|لديهم|يملك|يملكون|يمتلك|يمتلكون) (?:pet|بت|بيت)\s*(?:id|اي دي|ايدي)$/],
+ ['customer_total',/^(?:كم|شكثر|اشكثر|عدد|اجمالي) (?:عدد )?(?:ال)?(?:عميل|عملاء|زبون|زبائن)(?: (?:مسجل|مسجلين|المسجلين|المسجلون|عندنا|عندنا كلهم))?$/],
+ ['customer_total',/^(?:how many|total(?: number of)?|number of) (?:registered )?customers(?: do we have)?$/],
+ ['monthly_cost',/^(?:كم|شكثر|اشكثر|اجمالي) (?:ال)?(?:تكلفة|تكلفه)(?: (?:الخدمات|خدماتنا|مقدمي الخدمات|الشهرية))?$/],
  ['bookings',/^(?:كم|شكثر|اشكثر|عدد) (?:حجز|حجوزات|عملية|عمليات) (?:نحتاج(?:ها)?|محتاجين|مطلوب(?:ة)?|لازم نسوي(?:ها)?)(?: (?:عشان|علشان|لتحقيق|حتى|عشان نحقق|عشان نوصل|للوصول الي|للوصول ل|للوصول لل|لتحقيق ال|ل))? ?(?:الهدف|التارغت|التارجت|هدفنا)?(?: الشهري)?$/],
  ['bookings',/^(?:كم|شكثر|اشكثر|عدد) (?:حجز|حجوزات|عملية|عمليات) (?:لتحقيق|لل|لل?وصول الي) ?(?:الهدف|هدفنا|التارغت)(?: الشهري)?$/],
  ['bookings',/^(?:how many (?:bookings|appointments|cases) (?:do we need|are needed)(?: to (?:reach|hit) (?:the|our) (?:goal|target))?|bookings needed)$/],
@@ -162,7 +208,7 @@ function parseQuestion(raw,selectedMonth,today){
  let q=questionKey(raw).replace(/[\u0660-\u0669\u06f0-\u06f9]/g,d=>String(d.charCodeAt(0)-(d.charCodeAt(0)>=0x6f0?0x6f0:0x660)));
  let m=selectedMonth,explicit=false;const now=today.slice(0,7);
  const previous=()=>{const [y,n]=now.split('-').map(Number);return n===1?(y-1)+'-12':y+'-'+String(n-1).padStart(2,'0');};
- const suffix=/(?:\s+|^)(?:(?:في|عن|خلال|حق|ل|for|in|during)\s+)?(?:هذا الشهر|هالشهر|الشهر الحالي|this month|current month|الشهر الماضي|الشهر اللي طاف|الشهر السابق|last month|previous month)$/;
+ const suffix=/(?:\s+|^)(?:(?:في|عن|خلال|حق|ل|for|in|during)\s+)?(?:لهذا الشهر|لهالشهر|للشهر الحالي|هذا الشهر|هالشهر|الشهر الحالي|this month|current month|الشهر الماضي|الشهر اللي طاف|الشهر السابق|last month|previous month)$/;
  const rel=q.match(suffix);
  if(rel){m=/الماضي|اللي طاف|السابق|last|previous/.test(rel[0])?previous():now;q=q.slice(0,rel.index).trim();explicit=true;}
  else {
@@ -177,8 +223,9 @@ function mark(){dlg.querySelectorAll('[data-pa-key]').forEach(b=>b.setAttribute(
 async function ask(key,query=''){
  if(!api.allowed()||!dlg.open)return;
  selected=key;lastQuestion=query||questions.find(q=>q[0]===key)?.[document.documentElement.lang==='en'?2:1]||lastQuestion;mark();const ticket=++serial;
+ if(key==='last_customer'&&!api.canIdentifyCustomer?.()){answer=t('اسم آخر عميل متاح للأدمن فقط.','Admin only: customer name.');showResult(answer);return;}
  showResult(t('جاري تحديث بيانات LIVE…','Refreshing LIVE data…'));
- try{await api.refresh();if(ticket!==serial||!dlg.open||!api.allowed())return;answer=response(key,api.report(month));}
+ try{await api.refresh();if(ticket!==serial||!dlg.open||!api.allowed())return;answer=response(key,api.report(month,key));if(key==='last_customer'&&!api.canIdentifyCustomer?.())answer=t('اسم آخر عميل متاح للأدمن فقط.','Admin only: customer name.');}
  catch(err){if(ticket!==serial||!dlg.open||!api.allowed())return;answer=t('تعذر تحديث البيانات؛ لا يمكن عرض رقم موثوق الآن.','Refresh failed; no reliable figure can be shown now.');}
  showResult(answer);
 }
@@ -198,7 +245,7 @@ const paIcons={
  sparkle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z"/>',
  send:'<path d="m3 11 18-8-8 18-2-8-8-2zM11 13 21 3"/>'
 };
-function paSvg(key){const n=make('span');n.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paIcons[key]+'</svg>';return n.firstChild;}
+function paSvg(key){const n=make('span');n.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paIcons[key]||paIcons[['customer_total','last_customer','pet_id_customers'].includes(key)?'customers':'earned'])+'</svg>';return n.firstChild;}
 function showResult(value){const result=e('paResult');if(!result)return;result.hidden=false;result.replaceChildren();if(lastQuestion){const q=make('div','pa-user-question',lastQuestion);q.style.cssText='background:#eef4ff;border-radius:10px;padding:9px;margin-bottom:10px;font-weight:700;white-space:pre-wrap';result.append(q);}result.append(make('div','',value));result.scrollIntoView({block:'nearest',behavior:'auto'});}
 function draw(){
  launchLabel.textContent=t('عندك سؤال؟ اضغط هنا','Have a question? Tap here');launch.setAttribute('aria-label',t('عندك سؤال؟ اضغط هنا لفتح مساعد PawApp','Have a question? Tap here to open PawApp assistant'));launch.title=launchLabel.textContent;
@@ -219,14 +266,14 @@ function draw(){
  const icon=make('span','pa-symbol');icon.append(paSvg(key));if(palette[key]){icon.style.setProperty('--pa-icon-bg',palette[key][0]);icon.style.setProperty('--pa-icon-color',palette[key][1]);}
  const arrow=make('span','pa-chevron',dlg.dir==='rtl'?'‹':'›');arrow.setAttribute('aria-hidden','true');b.append(icon,make('span','pa-qtext',t(ar,en)),arrow);return b;}
  for(const key of primary){const q=questions.find(x=>x[0]===key);if(q)grid.append(questionButton(...q));}
- for(const q of questions){if(!primary.includes(q[0]))extra.append(questionButton(...q));}
+ for(const q of questions){if(!primary.includes(q[0])&&(q[0]!=='last_customer'||api.canIdentifyCustomer?.()))extra.append(questionButton(...q));}
  more.append(make('summary','',t('المزيد من الأسئلة','More questions')),extra);more.open=!!selected&&!primary.includes(selected);
  section.append(make('h3','pa-question-title',t('أسئلة مقترحة:','Suggested questions:')),grid,more);
  const result=make('div','pa-result',answer);result.id='paResult';result.hidden=!answer;result.setAttribute('role','status');result.setAttribute('aria-live','polite');
  body.append(greeting,label,section,result);
  const footer=make('footer','pa-footer'),form=make('form'),wrap=make('div','pa-input-wrap'),input=make('input');input.type='text';input.maxLength=160;input.placeholder=t('اكتبي سؤالك هنا…','Type your question here…');input.setAttribute('aria-label',input.placeholder);wrap.append(input,paSvg('sparkle'));
  const send=make('button','pa-send');send.type='submit';send.setAttribute('aria-label',t('إرسال السؤال','Send question'));send.append(paSvg('send'));form.append(wrap,send);
- form.onsubmit=event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const parsed=parseQuestion(query,month,api.today());lastQuestion=query;if(parsed.key){month=parsed.month;period.value=month;input.value='';ask(parsed.key,query);}else{serial++;selected='';mark();answer=t('ما قدرت أحدد المطلوب من هالسؤال. جربي مثلاً: كم حجز نحتاج للهدف؟ كم عملية مكتملة في شهر 10؟ شكثر حصلنا الشهر اللي طاف؟ حالياً أجاوب عن مؤشرات الشركة العامة فقط، وليس بيانات عميل محدد أو صافي الربح.','I could not identify the metric. Try: How many bookings do we need? How many completed cases in October? How much did we collect last month? I currently cover aggregate company metrics, not individual customers or net profit.');showResult(answer);}};
+ form.onsubmit=event=>{event.preventDefault();const query=input.value.trim();if(!query)return;const parsed=parseQuestion(query,month,api.today());lastQuestion=query;if(parsed.key){month=parsed.month;period.value=month;input.value='';ask(parsed.key,query);}else{serial++;selected='';mark();answer=t('ما قدرت أحدد المطلوب من هالسؤال. جربي مثلاً: كم حجز نحتاج للهدف؟ كم عملية مكتملة في شهر 10؟ شكثر حصلنا الشهر اللي طاف؟ أجاوب عن مؤشرات الشركة والعملاء وPet ID المسجل وتكلفة الخدمات؛ اسم آخر عميل للأدمن فقط. لا أقدّر صافي الربح دون بيانات.','I could not identify the metric. Try: How many bookings do we need? How many completed cases in October? How much did we collect last month? I cover company and customer metrics, recorded Pet ID and service costs. Latest customer name is admin-only. Net profit requires verified expense data.');showResult(answer);}};
  const note=make('p','pa-note',t('LIVE · للقراءة فقط. الأرقام حسب تاريخ الخدمة، وليست صافي ربح أو إثباتاً بنكياً.','LIVE · Read-only. Figures use service date, not net profit or bank evidence.'));
  footer.append(form,note);dlg.replaceChildren(header,body,footer);mark();
 }

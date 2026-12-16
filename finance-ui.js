@@ -1670,11 +1670,14 @@ try {
   allowed:()=>srAllowed()&&!!window.PAWAPP_AUTH?.session,
   today:localDate,cash,refresh,
   goalPercent:(earned,goal)=>epGoalStats(earned,goal).percent,
-  report:month=>{
+  canIdentifyCustomer:()=>epAdmin()&&!!window.PAWAPP_AUTH?.session,
+  report:(month,key)=>{
    const today=localDate();
    if(!srAllowed()||!window.PAWAPP_AUTH?.session||!snapshot||!model||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2000-01'||month>today.slice(0,7))throw Error('Report unavailable');
    const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null);
-   return {...result,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent)};
+   if(key==='last_customer'&&!epAdmin())throw Error('Admin only');
+   const customerSummary=['customer_total','last_customer','pet_id_customers'].includes(key)&&typeof window.PawAssistantCustomerMetrics==='function'?window.PawAssistantCustomerMetrics(snapshot.cases,month,today,{identify:key==='last_customer'&&epAdmin()}):null;
+   return {...result,customerSummary,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent)};
   }
  });
 }catch(e){console.warn('TEST dashboard assistant unavailable',e);}

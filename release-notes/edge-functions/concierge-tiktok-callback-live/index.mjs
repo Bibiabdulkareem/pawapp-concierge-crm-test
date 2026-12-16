@@ -71,7 +71,13 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
   const r=await req(API+"oauth2/access_token/",{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({app_id:APP,secret:c.secret,auth_code:input.code,return_advertiser_ids:true})});
   const b=await r.json().catch(()=>null),token=b?.data?.access_token,ids=b?.data?.advertiser_ids,redact=[c.secret,c.key,c.worker,input.code,input.state,token];
   log("tiktok_exchange_result",diagnostic(r,b,redact));
-  if(!r.ok||b?.code!==0||typeof token!=="string"||!token||token.length>4096||!Array.isArray(ids)||ids.length!==1||ids[0]!==c.account)return {status:"exchange_or_account_failed"};
+  if(!r.ok||b?.code!==0)return {status:"exchange_or_account_failed"};
+  // A token may authorize multiple advertisers. Never select an arbitrary account.
+  const tokenValid=typeof token==="string"&&token.length>0&&token.length<=4096;
+  const listValid=Array.isArray(ids)&&ids.every(id=>typeof id==="string"&&/^\d{5,32}$/.test(id));
+  const approvedAccountPresent=listValid&&ids.includes(c.account);
+  log("tiktok_account_validation",{tokenValid,listValid,advertiserCount:Array.isArray(ids)?ids.length:null,approvedAccountPresent});
+  if(!tokenValid||!approvedAccountPresent)return {status:"exchange_or_account_failed"};
   await db(c,PROJECT+"/rest/v1/rpc/test_store_tiktok_connection",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({token,advertisers:[c.account]})});
   const qReport=new URLSearchParams({advertiser_id:c.account,service_type:"AUCTION",report_type:"BASIC",data_level:"AUCTION_ADVERTISER",dimensions:JSON.stringify(["advertiser_id"]),metrics:JSON.stringify(["spend","impressions","clicks"]),start_date:c.day,end_date:c.day,page:"1",page_size:"10"});
   try{

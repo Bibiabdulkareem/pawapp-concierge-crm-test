@@ -33,3 +33,22 @@ test('Play aggregates correct package and period',()=>{const r=parsePlay(bytes(h
 test('Play rejects wrong app and duplicate partition',()=>{assert.throws(()=>parsePlay(bytes(header+'2026-11-03,other.app,KW,5,4,1\n'),'2026-11','installs'));const row='2026-11-03,com.paw.customer,KW,5,4,1\n';assert.throws(()=>parsePlay(bytes(header+row+row),'2026-11','installs'))});
 test('Play 403 remains error, never a zero count',async()=>{const r=await readPlayReports(async()=>Response.json({error:{errors:[{reason:'forbidden'}]}},{status:403}),'synthetic-token',new Date('2026-12-15T12:00:00Z'));assert.equal(r.status,'provider_error');assert.equal(r.reports.installs.httpStatus,403);assert.equal(r.reports.installs.counts,undefined)});
 test('provider error message not leaked',async()=>{const e=await storageError(Response.json({error:{message:'QA-private-detail',errors:[{reason:'forbidden'}]}},{status:403}));assert.equal(e.reason,'forbidden');assert.ok(!JSON.stringify(e).includes('QA-private-detail'))});
+
+
+const fixtureNow=new Date('2026-12-16T09:00:00Z');
+const fixtureRow='2026-11-03,com.paw.customer,KW,5,4,1\n';
+function playFixture(csv,{size,throwMedia=false}={}){
+ const data=bytes(csv);
+ return async(url)=>{
+  const u=new URL(url),name=decodeURIComponent(u.pathname.split('/').at(-1));
+  if(!name.includes('/installs/'))return Response.json({error:{errors:[{reason:'notFound'}]}},{status:404});
+  if(u.searchParams.get('alt')!=='media')return Response.json({name,size:String(size??data.length),generation:'123'});
+  if(throwMedia)throw Error('PRIVATE_NETWORK_DETAIL');
+  return new Response(data);
+ };
+}
+test('Play downloaded report counts unchanged',async()=>{const r=await readPlayReports(playFixture(header+fixtureRow),'synthetic-token',fixtureNow);assert.equal(r.status,'partial_report');assert.equal(r.reports.installs.counts['Daily Device Installs'],5)});
+test('Play documented alternate uninstall column',()=>{const r=parsePlay(bytes(header.replace('Daily Device Uninstalls','Daily Device Uninstallations')+fixtureRow),'2026-11','installs');assert.equal(r.counts['Daily Device Uninstalls'],1)});
+test('Play diagnostic: media size mismatch',async()=>{const r=await readPlayReports(playFixture(header+fixtureRow,{size:1}),'synthetic-token',fixtureNow);assert.equal(r.reports.installs.reason,'media_size_mismatch');assert.equal(r.reports.installs.counts,undefined)});
+test('Play diagnostic: CSV schema error is redacted',async()=>{const r=await readPlayReports(playFixture('Date,Package Name,Country,PRIVATE_COLUMN\n2026-11-03,com.paw.customer,KW,1\n'),'synthetic-token',fixtureNow);assert.equal(r.reports.installs.reason,'csv_schema');assert.ok(!JSON.stringify(r).includes('PRIVATE_COLUMN'))});
+test('Play diagnostic: network error is redacted',async()=>{const r=await readPlayReports(playFixture(header+fixtureRow,{throwMedia:true}),'synthetic-token',fixtureNow);assert.equal(r.reports.installs.reason,'media_request_failed');assert.ok(!JSON.stringify(r).includes('PRIVATE_NETWORK_DETAIL'))});

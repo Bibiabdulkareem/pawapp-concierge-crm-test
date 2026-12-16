@@ -16,6 +16,7 @@
   let fetching = false;
   let failed = false;
   let lastCheckAt = null, tiktokState = null, checkTimerStarted = false;
+  let tiktokProbe=null,tiktokProbeBusy=false;
   const googleStates=Object.create(null), googleBusy=new Set(), googleMessages=Object.create(null);
   let snapState=null,snapBusy=false,snapMessage=null;
   const lastSuccess = new Map();
@@ -33,7 +34,7 @@
   if(key==='tiktok'){
     if(p?.status==='authorized')return 'authorized_unverified';
     if(p?.status==='ready')return 'pending_authorization';
-    if(p?.status==='credentials_required')return 'credentials_required';
+    if(p?.status==='credentials_required'||p?.status==='configuration_required')return 'credentials_required';
     return checked?'unavailable':'not_checked';
   }
   if(failed)return 'unavailable';
@@ -378,6 +379,20 @@
       add(node.querySelector('summary'),'small',sourceStatus(key),'hint');
       if(key==='tiktok'){
         add(node,'small',health(key)==='authorized_unverified'?t('التفويض محفوظ في LIVE، ولم يُثبت جلب الإحصائيات بعد.','Authorization is stored in LIVE; retrieving insights is not yet verified.'):t('حالة التفويض من خدمة LIVE، وليست إثبات اتصال بحساب الإعلانات.','Authorization status comes from LIVE; it is not proof of ad-account connectivity.'),'hint');
+        const probe=add(node,'button',tiktokProbeBusy?t('جاري فحص السيرفر…','Checking server…'):t('فحص سيرفر TikTok','Check TikTok server'),'btn soft');
+        probe.type='button';probe.disabled=fetching||tiktokProbeBusy;probe.onclick=()=>void checkTikTokServer();
+        add(node,'small',t('الفحص للمنطقة وعنوان الخروج فقط، بدون تفويض أو إرسال طلب إلى TikTok.','This checks the server region and egress only, without authorization or a TikTok request.'),'hint');
+        if(tiktokProbe){
+          const messages={
+            configuration_required:t('إعدادات الحماية الداخلية غير مكتملة.','Internal security configuration incomplete.'),
+            region_mismatch:t('لم يتم التحقق من منطقة التنفيذ المطلوبة.','Requested execution region could not be verified.'),
+            egress_unknown:t('تعذر تحديد عنوان خروج السيرفر.','Server egress IP could not be determined.'),
+            forbidden:t('الفحص مرفوض. راجعي إعدادات الحماية أو تسجيل الدخول.','Diagnostic denied. Check security settings or sign-in.'),
+            unavailable:t('تعذر فحص السيرفر. لم يتم إرسال طلب تفويض.','Server diagnostic unavailable. No authorization was requested.')
+          };
+          const msg=tiktokProbe.status==='probe_ok'?t('تم فحص منطقة السيرفر: ','Server region checked: ')+tiktokProbe.region+' · IP: '+tiktokProbe.publicIp:messages[tiktokProbe.status]||messages.unavailable;
+          const output=add(node,'p',msg,'hint');output.setAttribute('role','status');output.setAttribute('data-tiktok-preflight',tiktokProbe.status);
+        }
         const start=add(node,'button',t('ربط حساب TikTok','Connect TikTok account'),'btn soft');
         start.type='button';start.disabled=fetching||tiktokState?.status!=='ready';start.onclick=async()=>{
           start.disabled=true;
@@ -462,6 +477,29 @@
       }));
       if(report?.hasMore)add(node,'p',t('التقرير جزئي؛ توجد حملات إضافية.','Partial report; more campaigns exist.'),'hint');
     }
+  }
+
+  async function checkTikTokServer(){
+    if(tiktokProbeBusy||fetching||window.PAWAPP_AUTH?.access?.role!=='admin')return;
+    tiktokProbeBusy=true;tiktokProbe=null;
+    const current=()=>document.querySelector('[data-paw-platform-insights]');
+    if(current())render(current());
+    try{
+      const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'preflight'}});
+      let p=r?.data;
+      if(r?.error){
+        // A controlled diagnostic can return a non-2xx status. Read only its allowlisted status.
+        p=await r.error.context?.json?.().catch(()=>null);
+        if(!p&&r.error.context?.status===403)p={status:'forbidden'};
+      }
+      const validIp=typeof p?.publicIp==='string'&&/^(?:\d{1,3}\.){3}\d{1,3}$/.test(p.publicIp)&&p.publicIp.split('.').every(x=>Number(x)<=255);
+      if(p?.status==='probe_ok'){
+        tiktokProbe=p.region==='ap-northeast-2'&&validIp?{status:'probe_ok',region:p.region,publicIp:p.publicIp}:{status:'region_mismatch'};
+      }else{
+        tiktokProbe={status:['configuration_required','region_mismatch','egress_unknown','forbidden'].includes(p?.status)?p.status:'unavailable'};
+      }
+    }catch{tiktokProbe={status:'unavailable'};}
+    finally{tiktokProbeBusy=false;if(current())render(current());}
   }
 
   async function snapInvoke(action){

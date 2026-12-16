@@ -39,7 +39,7 @@ with sync_playwright() as p:
             label={'snapchat':{'ar':'سناب شات','en':'Snapchat'},'youtube':{'ar':'يوتيوب','en':'YouTube'},'googleAds':{'ar':'إعلانات Google','en':'Google Ads'}}[platform][lang]
             detail=section.locator('details').filter(has=page.locator('summary',has_text=label)).first
             detail.locator('summary').click()
-            button=detail.get_by_role('button',name=re.compile('ربط حساب|Connect.*account',re.I))
+            button=detail.get_by_role('button',name=re.compile('ربط (?:ال)?حساب|Connect.*account',re.I))
             expect(button).to_be_enabled()
             assert not errors, errors
             button.click()

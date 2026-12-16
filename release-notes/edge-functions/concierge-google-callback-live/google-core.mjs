@@ -33,24 +33,27 @@ function validateDates(from,to){
  const good=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
  if(!good(from)||!good(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Invalid dates');
 }
-async function reportRequest(fetcher,url,accessToken,body){
+async function reportRequest(fetcher,url,accessToken,body,extraHeaders={}){
  if(typeof accessToken!=='string'||!accessToken)throw Error('Missing access token');
- const response=await fetcher(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+accessToken,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(12000)});
+ const response=await fetcher(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+accessToken,...(body?{'Content-Type':'application/json'}:{}),...extraHeaders},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!response.ok)throw Error('Google report HTTP '+response.status);
  const data=await response.json().catch(()=>null);
  if(!data||typeof data!=='object'||data.error)throw Error('Invalid report response');
  return data;
 }
 function numeric(v){if(v===null||v===''||v===undefined||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Invalid metric');return Number(v);}
-export async function readGoogleAds({customerId,accessToken,from,to,fetcher=fetch}){
+export async function readGoogleAds({customerId,accessToken,developerToken,loginCustomerId,from,to,fetcher=fetch}){
  validateDates(from,to);
  if(typeof customerId!=='string'||!/^\d{10}$/.test(customerId))throw Error('Invalid customer ID');
+ if(typeof developerToken!=='string'||!developerToken.trim()||/[\r\n]/.test(developerToken))throw Error('Missing developer token');
+ if(loginCustomerId&&!/^\d{10}$/.test(loginCustomerId))throw Error('Invalid manager customer ID');
  const url='https://googleads.googleapis.com/v26/customers/'+customerId+'/googleAds:search';
- const search=query=>reportRequest(fetcher,url,accessToken,{query});
+ const extraHeaders={'developer-token':developerToken,...(loginCustomerId?{'login-customer-id':loginCustomerId}:{})};
+ const search=query=>reportRequest(fetcher,url,accessToken,{query},extraHeaders);
  const identity=await search('SELECT customer.id, customer.currency_code, customer.test_account FROM customer');
  const c=identity.results?.[0]?.customer;
  if(identity.results?.length!==1||String(c?.id)!==customerId)throw Error('Customer identity mismatch');
- if(c.testAccount!==true)throw Error('TEST account required');
+ if(c.testAccount!==false&&c.testAccount!==undefined)throw Error('Production account required');
  if(!/^[A-Z]{3}$/.test(c.currencyCode||''))throw Error('Invalid currency');
  const data=await search("SELECT metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM customer WHERE segments.date BETWEEN '"+from+"' AND '"+to+"'");
  if(data.nextPageToken)throw Error('Unexpected paginated total');

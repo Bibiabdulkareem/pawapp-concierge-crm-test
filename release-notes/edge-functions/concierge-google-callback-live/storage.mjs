@@ -18,10 +18,10 @@ export function createStore(env,fetcher=fetch){
    let c;try{const b=token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');c=JSON.parse(atob(b));}catch{return null;}
    if(!uuid.test(c?.sub||'')||!uuid.test(c?.session_id||''))return null;
    // The database verifies the JWT and current MFA session before using its claims.
-   if(await rpc('can_test_manage_marketing',{},auth)!==true)return null;
+   if(await rpc('is_test_admin',{},auth)!==true)return null;
    return c.sub+':'+c.session_id;
   },
-  async activeAdmin(id){const [u,s]=unpack(id);return await rpc('test_marketing_oauth_session_active',{p_user_id:u,p_session_id:s})===true;},
+  async activeAdmin(id){const [u,s]=unpack(id);return await rpc('test_google_oauth_admin_active',{p_user_id:u,p_session_id:s})===true;},
   async putState(row){const [u,s]=unpack(row.adminId);await rpc('test_google_oauth_begin',{p_state_hash:await hash(row.state),p_verifier:row.verifier,p_user_id:u,p_session_id:s,p_platform:platform(row.platform),p_expires_at:row.expiresAt});},
   async consumeState(state){const rows=await rpc('test_google_oauth_consume',{p_state_hash:await hash(state)});const r=rows?.[0];return r?{platform:platform(r.platform),verifier:r.verifier,adminId:r.admin_user_id+':'+r.admin_session_id,expiresAt:r.expires_at}:null;},
   async saveConnection(p,t){await rpc('test_google_connection_save',{p_platform:platform(p),p_credentials:JSON.stringify(t)});},

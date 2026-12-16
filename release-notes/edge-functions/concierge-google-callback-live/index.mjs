@@ -15,15 +15,16 @@ export function createHandler(env,{store,fetcher=fetch}={}){
   const cfg={clientId:env('PAWAPP_LIVE_GOOGLE_CLIENT_ID'),clientSecret:env('PAWAPP_LIVE_GOOGLE_CLIENT_SECRET'),redirectUri:endpoint};
   const url=new URL(request.url);
   const asset=p=>p==='youtube'?env('PAWAPP_LIVE_YOUTUBE_CHANNEL_ID'):env('PAWAPP_LIVE_GOOGLE_ADS_CUSTOMER_ID');
-  const configured=p=>!!cfg.clientId&&!!cfg.clientSecret&&(p==='youtube'?/^UC[A-Za-z0-9_-]{22}$/.test(asset(p)||''):/^\d{10}$/.test(asset(p)||''));
-  const report=(p,t,from,to)=>p==='youtube'?readYouTube({channelId:asset(p),accessToken:t,from,to,fetcher}):readGoogleAds({customerId:asset(p),accessToken:t,from,to,fetcher});
+  const developerToken=env('PAWAPP_LIVE_GOOGLE_ADS_DEVELOPER_TOKEN'),loginCustomerId=env('PAWAPP_LIVE_GOOGLE_ADS_LOGIN_CUSTOMER_ID');
+  const configured=p=>!!cfg.clientId&&!!cfg.clientSecret&&(p==='youtube'?/^UC[A-Za-z0-9_-]{22}$/.test(asset(p)||''):env('PAWAPP_LIVE_GOOGLE_ADS_ENABLED')==='true'&&/^\d{10}$/.test(asset(p)||'')&&typeof developerToken==='string'&&!!developerToken.trim()&&!/[\r\n]/.test(developerToken)&&(!loginCustomerId||/^\d{10}$/.test(loginCustomerId)));
+  const report=(p,t,from,to)=>p==='youtube'?readYouTube({channelId:asset(p),accessToken:t,from,to,fetcher}):readGoogleAds({customerId:asset(p),accessToken:t,developerToken,loginCustomerId,from,to,fetcher});
   if(request.method==='GET'){
    if(!url.search)return json({status:'callback_ready',environment:'LIVE'});
    const state=url.searchParams.get('state')||'';
    if(!/^[a-f0-9]{64}$/.test(state))return json({status:'invalid_state'},400);
    try{
     const row=await store.consumeState(state);
-    if(!row||!validPlatform(row.platform)||row.platform==='googleAds'||Date.parse(row.expiresAt)<=Date.now()||!await store.activeAdmin(row.adminId))return json({status:'invalid_state'},400);
+    if(!row||!validPlatform(row.platform)||Date.parse(row.expiresAt)<=Date.now()||!await store.activeAdmin(row.adminId))return json({status:'invalid_state'},400);
     if(url.searchParams.has('error')||!configured(row.platform))return result('failed',row.platform);
     const t=await exchangeCode(cfg,row.platform,url.searchParams.get('code'),row.verifier,fetcher);
     // Verify exact configured account before persisting any credential.
@@ -42,7 +43,6 @@ export function createHandler(env,{store,fetcher=fetch}={}){
    if(!adminId)return json({status:'forbidden'},403);
    const input=await request.json().catch(()=>null),p=input?.platform;
    if(!validPlatform(p))return json({status:'invalid_platform'},400);
-   if(p==='googleAds')return json({status:'configuration_required'});
    if(!configured(p))return json({status:'configuration_required'});
    if(input.action==='start'){
     const state=random(),verifier=random();

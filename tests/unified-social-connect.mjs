@@ -28,3 +28,28 @@ test('Google Ads stays disabled without server enable flag or developer token',a
   assert.equal((await (await h(post('googleAds','status'))).json()).status,'configuration_required');
  }
 });
+
+test('Snapchat starts consent only after verified administrator and saves bounded one-use state',async()=>{
+ let saved;
+ const h=snap(env,async(u,o)=>{
+  const url=new URL(u);assert.equal(url.origin,project);
+  if(url.pathname.endsWith('/rpc/is_test_admin')){assert.equal(o.headers.Authorization,jwt);return json(true);}
+  if(url.pathname.endsWith('/rpc/test_google_oauth_admin_active')){assert.deepEqual(JSON.parse(o.body),{p_user_id:uid,p_session_id:sid});return json(true);}
+  if(url.pathname.endsWith('/test_snap_oauth_states')){assert.equal(o.method,'POST');saved=JSON.parse(o.body);return new Response(null,{status:201});}
+  throw Error('Unexpected request');
+ });
+ const r=await h(post('snapchat','start'));assert.equal(r.status,200);
+ const result=await r.json();assert.equal(result.status,'ready');const target=new URL(result.url);
+ assert.equal(target.origin,'https://accounts.snapchat.com');assert.equal(target.pathname,'/login/oauth2/authorize');
+ assert.equal(target.searchParams.get('scope'),'snapchat-marketing-api');assert.equal(target.searchParams.get('state'),saved.nonce);
+ assert.equal(saved.admin_user_id,uid);assert.equal(saved.admin_session_id,sid);assert.ok(Date.parse(saved.expires_at)>Date.now()&&Date.parse(saved.expires_at)<Date.now()+11*60000);
+});
+test('Snapchat rejects an authenticated user without verified admin role',async()=>{
+ let calls=0;const h=snap(env,async(u,o)=>{calls++;assert.ok(u.endsWith('/rpc/is_test_admin'));return json(false)});
+ assert.equal((await h(post('snapchat','start'))).status,403);assert.equal(calls,1);
+});
+test('Snapchat rejects replay or unbound callback state before provider token exchange',async()=>{
+ let calls=0;const h=snap(env,async(u,o)=>{calls++;assert.equal(new URL(u).pathname,'/rest/v1/test_snap_oauth_states');assert.equal(o.method,'DELETE');return json([])});
+ const url=project+'/functions/v1/concierge-snap-callback-live?code=fixture&state=33333333-3333-4333-8333-333333333333';
+ assert.equal((await h(new Request(url))).status,400);assert.equal(calls,1);
+});

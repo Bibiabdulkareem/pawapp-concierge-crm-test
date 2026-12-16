@@ -16,11 +16,22 @@
   let fetching = false;
   let failed = false;
   let lastCheckAt = null, tiktokState = null, checkTimerStarted = false;
-  let tiktokProbe=null,tiktokProbeBusy=false;
+  let tiktokProbe=null,tiktokProbeBusy=false,tiktokStartBusy=false,tiktokStartMessage=null;
   const googleStates=Object.create(null), googleBusy=new Set(), googleMessages=Object.create(null);
   let snapState=null,snapBusy=false,snapMessage=null;
   const lastSuccess = new Map();
   const AUTO_CHECK_MS = 15 * 60 * 1000;
+  const tiktokMissingLabels={
+    activation_disabled:['تفعيل الربط (PAWAPP_LIVE_TIKTOK_ENABLED = true)','Enable authorization (PAWAPP_LIVE_TIKTOK_ENABLED = true)'],
+    region_unconfirmed:['السماح بالمنطقة (PAWAPP_LIVE_TIKTOK_REGION_APPROVED = true)','Region approval (PAWAPP_LIVE_TIKTOK_REGION_APPROVED = true)'],
+    activation_admin:['معرّف الأدمن المخوّل','Authorized admin ID'],
+    advertiser_id:['معرّف حساب الإعلانات','Advertiser account ID'],
+    report_date:['تاريخ التقرير','Report date'],
+    report_currency:['عملة الحساب','Account currency'],
+    app_secret:['مفتاح تطبيق TikTok','TikTok app secret'],
+    worker_secret:['مفتاح الحماية الداخلي','Internal worker secret'],
+    server_auth:['حماية السيرفر','Server authentication']
+  };
   function connectionState(key,p,fetching,failed,checked){
   if(fetching)return 'checking';
   if(key==='youtube'||key==='googleAds'){
@@ -382,28 +393,27 @@
         const probe=add(node,'button',tiktokProbeBusy?t('جاري فحص السيرفر…','Checking server…'):t('فحص سيرفر TikTok','Check TikTok server'),'btn soft');
         probe.type='button';probe.disabled=fetching||tiktokProbeBusy;probe.onclick=()=>void checkTikTokServer();
         add(node,'small',t('الفحص للمنطقة وعنوان الخروج فقط، بدون تفويض أو إرسال طلب إلى TikTok.','This checks the server region and egress only, without authorization or a TikTok request.'),'hint');
+        if(tiktokState?.status==='configuration_required'&&Array.isArray(tiktokState.missing)){
+          const labels=tiktokState.missing.filter(k=>Object.prototype.hasOwnProperty.call(tiktokMissingLabels,k)).map(k=>t(...tiktokMissingLabels[k]));
+          if(labels.length){const missing=add(node,'p',t('الإعدادات الناقصة فقط: ','Only missing settings: ')+labels.join(' • '),'hint');missing.setAttribute('role','status');missing.setAttribute('data-tiktok-missing','');}
+        }
+        if(tiktokState?.status==='owner_required')add(node,'p',t('الربط متاح للأدمن المخوّل فقط.','Only the designated administrator may authorize.'),'hint');
+        if(tiktokState?.status==='attempt_locked')add(node,'p',t('سبق بدء محاولة التفويض. راجعي نتيجتها قبل أي محاولة جديدة.','An authorization attempt already started. Review its outcome before any new attempt.'),'hint');
         if(tiktokProbe){
           const messages={
             configuration_required:t('إعدادات الحماية الداخلية غير مكتملة.','Internal security configuration incomplete.'),
             region_mismatch:t('لم يتم التحقق من منطقة التنفيذ المطلوبة.','Requested execution region could not be verified.'),
-            egress_unknown:t('تعذر تحديد عنوان خروج السيرفر.','Server egress IP could not be determined.'),
+            egress_unknown:t('تعذر التحقق من عنوان خروج السيرفر.','Server egress IP could not be verified.'),
+            egress_region_unverified:t('عنوان الخروج غير مطابق لنطاقات شبكة كوريا الموثقة.','Egress IP does not match the documented Seoul network ranges.'),
             forbidden:t('الفحص مرفوض. راجعي إعدادات الحماية أو تسجيل الدخول.','Diagnostic denied. Check security settings or sign-in.'),
             unavailable:t('تعذر فحص السيرفر. لم يتم إرسال طلب تفويض.','Server diagnostic unavailable. No authorization was requested.')
           };
-          const msg=tiktokProbe.status==='probe_ok'?t('تم فحص منطقة السيرفر: ','Server region checked: ')+tiktokProbe.region+' · IP: '+tiktokProbe.publicIp:messages[tiktokProbe.status]||messages.unavailable;
+          const msg=tiktokProbe.status==='probe_ok'?t('تم فحص منطقة السيرفر: ','Server region checked: ')+tiktokProbe.region+' · IP: '+tiktokProbe.publicIp+(tiktokProbe.rangeVerified?t(' (تم التحقق من نطاق الشبكة؛ قد يتغير العنوان)',' (network range verified; address may change)'):''):messages[tiktokProbe.status]||messages.unavailable;
           const output=add(node,'p',msg,'hint');output.setAttribute('role','status');output.setAttribute('data-tiktok-preflight',tiktokProbe.status);
         }
-        const start=add(node,'button',t('ربط حساب TikTok','Connect TikTok account'),'btn soft');
-        start.type='button';start.disabled=fetching||tiktokState?.status!=='ready';start.onclick=async()=>{
-          start.disabled=true;
-          try{
-            const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'start'}});
-            const u=new URL(r.data?.url);
-            if(r.error||r.data?.status!=='ready'||u.origin!=='https://business-api.tiktok.com'||u.pathname!=='/portal/auth'||u.username||u.password)throw Error('Not ready');
-            const link=add(node,'a',t('فتح صفحة تفويض TikTok','Open TikTok authorization'),'btn soft');link.href=u.href;link.rel='noreferrer';link.target='_self';
-            window.location.assign(u.href);
-          }catch{add(node,'p',t('تعذر فتح التفويض. افحصي الاتصال أولاً.','Authorization unavailable. Check connection first.'),'hint');}
-        };
+        const start=add(node,'button',tiktokStartBusy?t('جاري فتح التفويض…','Opening authorization…'):t('ربط حساب TikTok','Connect TikTok account'),'btn soft');
+        start.type='button';start.disabled=fetching||tiktokStartBusy||tiktokState?.status!=='ready';start.onclick=()=>void startTikTok();
+        if(tiktokStartMessage){const msg=add(node,'p',t(...tiktokStartMessage),'hint');msg.setAttribute('role','status');msg.setAttribute('data-tiktok-start-message','');}
         continue;
       }
       if(key==='youtube'||key==='googleAds'){
@@ -479,6 +489,34 @@
     }
   }
 
+  async function tiktokReply(r){
+    if(!r?.error)return r?.data;
+    try{return await r.error.context?.json?.()||{status:r.error.context?.status===403?'forbidden':'unavailable'};}catch{return {status:'unavailable'};}
+  }
+  async function startTikTok(){
+    if(tiktokStartBusy||fetching||tiktokState?.status!=='ready'||window.PAWAPP_AUTH?.access?.role!=='admin')return;
+    tiktokStartBusy=true;tiktokStartMessage=null;
+    const current=()=>document.querySelector('[data-paw-platform-insights]');
+    if(current())render(current());
+    try{
+      const p=await tiktokReply(await window.PAWAPP_AUTH.client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'start'}}));
+      if(p?.status==='ready'){
+        const url=new URL(p.url);
+        if(url.origin!=='https://business-api.tiktok.com'||url.pathname!=='/portal/auth'||url.username||url.password)throw Error('Unexpected URL');
+        tiktokState={status:'attempt_locked'};window.location.assign(url.href);return;
+      }
+      if(['configuration_required','owner_required','attempt_locked'].includes(p?.status))tiktokState={status:p.status,missing:p.missing};
+      const messages={
+        configuration_required:['إعدادات التفويض الناقصة موضحة أعلاه.','Missing authorization settings are shown above.'],
+        owner_required:['الربط متاح للأدمن المخوّل فقط.','Only the designated administrator may authorize.'],
+        attempt_locked:['توقفت المحاولة الجديدة لأن محاولة سابقة موجودة.','A previous attempt exists; no new attempt was sent.'],
+        egress_not_confirmed:['لم يتم التحقق من شبكة الخروج. لم يُرسل طلب تفويض.','Egress network was not verified. No authorization was requested.'],
+        forbidden:['تعذر التحقق من الصلاحية.','Authorization check failed.']
+      };
+      tiktokStartMessage=messages[p?.status]||['تعذر فتح التفويض؛ راجعي نتيجة الفحص.','Could not open authorization; review the diagnostic.'];
+    }catch{tiktokStartMessage=['تعذر فتح التفويض؛ راجعي نتيجة الفحص.','Could not open authorization; review the diagnostic.'];}
+    finally{tiktokStartBusy=false;if(current())render(current());}
+  }
   async function checkTikTokServer(){
     if(tiktokProbeBusy||fetching||window.PAWAPP_AUTH?.access?.role!=='admin')return;
     tiktokProbeBusy=true;tiktokProbe=null;
@@ -494,9 +532,9 @@
       }
       const validIp=typeof p?.publicIp==='string'&&/^(?:\d{1,3}\.){3}\d{1,3}$/.test(p.publicIp)&&p.publicIp.split('.').every(x=>Number(x)<=255);
       if(p?.status==='probe_ok'){
-        tiktokProbe=p.region==='ap-northeast-2'&&validIp?{status:'probe_ok',region:p.region,publicIp:p.publicIp}:{status:'region_mismatch'};
+        tiktokProbe=p.region==='ap-northeast-2'&&validIp?{status:'probe_ok',region:p.region,publicIp:p.publicIp,rangeVerified:p.rangeVerified===true}:{status:'region_mismatch'};
       }else{
-        tiktokProbe={status:['configuration_required','region_mismatch','egress_unknown','forbidden'].includes(p?.status)?p.status:'unavailable'};
+        tiktokProbe={status:['configuration_required','region_mismatch','egress_unknown','egress_region_unverified','forbidden'].includes(p?.status)?p.status:'unavailable'};
       }
     }catch{tiktokProbe={status:'unavailable'};}
     finally{tiktokProbeBusy=false;if(current())render(current());}

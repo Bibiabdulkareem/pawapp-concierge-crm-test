@@ -1,17 +1,19 @@
 name: Dr Boo assistant offline browser QA
 on:
   push:
-    branches: ["qa/dr-boo-live-20261216"]
+    branches: ["qa/dr-boo-customers-20261216"]
     paths:
       - "paw-assistant.js"
       - "live/paw-assistant.js"
+      - "finance-ui.js"
+      - "live/finance-ui.js"
       - "tests/dr-boo-browser.py"
       - ".github/workflows/dr-boo-browser.yml"
 permissions:
   contents: read
 jobs:
   browser:
-    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/dr-boo-live-20261216'
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/dr-boo-customers-20261216'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:

@@ -36,39 +36,41 @@ async function readCredentials() {
       !Number.isFinite(Date.parse(credentials.expires_at))) throw new Error('Invalid saved credentials');
   return credentials;
 }
-async function refreshCredentials(previous) {
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
-    const latest = await readCredentials();
-    if (!latest) throw new Error('Connection missing');
-    if (latest.access_token !== previous.access_token && Date.parse(latest.expires_at) > Date.now() + 60000) return latest;
-    const clientId = Deno.env.get('PAWAPP_LIVE_SNAP_CLIENT_ID');
-    const clientSecret = Deno.env.get('PAWAPP_LIVE_SNAP_CLIENT_SECRET');
-    if (!clientId || !clientSecret) throw new Error('Missing OAuth configuration');
-    try {
-      const token = await requestJson(tokenUrl, {
-        method: 'POST',
-        body: new URLSearchParams({
-          grant_type: 'refresh_token', client_id: clientId, client_secret: clientSecret,
-          refresh_token: latest.refresh_token, redirect_uri: redirectUri,
-        }),
-      });
-      if (typeof token.access_token !== 'string' || !token.access_token ||
-          !Number.isFinite(token.expires_in) || token.expires_in <= 0) throw new Error('Invalid token response');
-      const credentials = {
-        access_token: token.access_token,
-        refresh_token: typeof token.refresh_token === 'string' && token.refresh_token ? token.refresh_token : latest.refresh_token,
-        expires_at: new Date(Date.now() + token.expires_in * 1000).toISOString(),
-      };
-      await rpc('test_store_snap_connection', { credentials: JSON.stringify(credentials) });
-      return credentials;
-    } catch (error) {
-      const updated = await readCredentials();
-      if (updated?.access_token !== latest.access_token && updated && Date.parse(updated.expires_at) > Date.now() + 60000) return updated;
-      throw error;
-    }
-  })();
-  try { return await refreshing; } finally { refreshing = undefined; }
+function refreshError(status){const e=new Error(status);e.refreshStatus=status;return e;}
+function validCredentials(c){
+ return typeof c?.access_token==='string'&&!!c.access_token&&typeof c?.refresh_token==='string'&&!!c.refresh_token&&Number.isFinite(Date.parse(c.expires_at));
+}
+async function refreshCredentials(previous){
+ if(refreshing)return refreshing;
+ refreshing=(async()=>{
+ const clientId=Deno.env.get('PAWAPP_LIVE_SNAP_CLIENT_ID'),clientSecret=Deno.env.get('PAWAPP_LIVE_SNAP_CLIENT_SECRET');
+ if(!clientId||!clientSecret)throw refreshError('refresh_disabled');
+ const leaseId=crypto.randomUUID();
+ const claim=await rpc('pawapp_snap_refresh_acquire',{p_lease_id:leaseId,p_expected_expiry:previous.expires_at});
+ if(claim?.status==='busy')throw refreshError('refreshing');
+ if(claim?.status==='missing')throw refreshError('authorization_required');
+ if(claim?.status==='fresh'&&validCredentials(claim.credentials))return claim.credentials;
+ if(claim?.status!=='acquired'||!validCredentials(claim.credentials))throw refreshError('refresh_failed');
+ const latest=claim.credentials;let finished=false;
+ try{
+ const reply=await fetch(tokenUrl,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',client_id:clientId,client_secret:clientSecret,refresh_token:latest.refresh_token,redirect_uri:redirectUri}),signal:AbortSignal.timeout(12000),redirect:'error'});
+ const token=await reply.json().catch(()=>null);
+ if(!reply.ok)throw refreshError(token?.error==='invalid_grant'?'refresh_rejected':'refresh_failed');
+ if(typeof token?.access_token!=='string'||!token.access_token||!Number.isFinite(token.expires_in)||token.expires_in<=0)throw refreshError('refresh_failed');
+ const credentials={access_token:token.access_token,refresh_token:typeof token.refresh_token==='string'&&token.refresh_token?token.refresh_token:latest.refresh_token,expires_at:new Date(Date.now()+token.expires_in*1000).toISOString()};
+ const saved=await rpc('pawapp_snap_refresh_finish',{p_lease_id:leaseId,p_credentials:JSON.stringify(credentials)});
+ finished=true;
+ if(saved==='stored')return credentials;
+ const updated=await readCredentials();
+ if(validCredentials(updated)&&updated.access_token!==latest.access_token&&Date.parse(updated.expires_at)>Date.now()+60000)return updated;
+ throw refreshError('refresh_failed');
+ }catch(error){
+ const updated=await readCredentials().catch(()=>null);
+ if(validCredentials(updated)&&updated.access_token!==latest.access_token&&Date.parse(updated.expires_at)>Date.now()+60000)return updated;
+ throw error;
+ }finally{if(!finished)await rpc('pawapp_snap_refresh_finish',{p_lease_id:leaseId,p_credentials:null}).catch(()=>{});}
+ })();
+ try{return await refreshing;}finally{refreshing=undefined;}
 }
 
 function periodQuery(period, timezone) {
@@ -131,7 +133,7 @@ export async function snapchatMetrics(period) {
     let credentials = await readCredentials();
     if (!credentials) return { status: 'authorization_required' };
     if (Date.parse(credentials.expires_at) <= Date.now() + 60000) {
-      if(Deno.env.get('PAWAPP_LIVE_SNAP_REFRESH_ENABLED')!=='true')return {status:'authorization_expired'};
+      if(Deno.env.get('PAWAPP_LIVE_SNAP_REFRESH_ENABLED')!=='true')return {status:'refresh_disabled'};
       phase = 'refresh';
       credentials = await refreshCredentials(credentials);
     }
@@ -141,7 +143,7 @@ export async function snapchatMetrics(period) {
       report = await getReport(credentials, period);
     } catch (error) {
       if (error.httpStatus !== 401) throw error;
-      if(Deno.env.get('PAWAPP_LIVE_SNAP_REFRESH_ENABLED')!=='true')return {status:'authorization_expired'};
+      if(Deno.env.get('PAWAPP_LIVE_SNAP_REFRESH_ENABLED')!=='true')return {status:'refresh_disabled'};
       phase = 'refresh';
       credentials = await refreshCredentials(credentials);
       phase = 'report';
@@ -151,6 +153,6 @@ export async function snapchatMetrics(period) {
     return report;
   } catch (error) {
     console.warn('Snapchat LIVE metrics: unavailable', JSON.stringify({ phase, httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null }));
-    return { status: 'unavailable', phase };
+    return { status: error?.refreshStatus || 'unavailable', phase };
   }
 }

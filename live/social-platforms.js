@@ -53,6 +53,7 @@
   if(failed)return 'unavailable';
   if(p?.status==='connected')return 'connected';
   if(key==='whatsapp'&&p?.status==='available')return p.received>0&&p.lastEventAt?'webhook_received':'metrics_available';
+  if(key==='snapchat'&&['refresh_disabled','refreshing','refresh_failed','refresh_rejected'].includes(p?.status))return p.status;
   if(p?.status==='authorization_expired')return p?.diagnostic?.apiSubcode===463?'expired':'authorization_invalid';
   if(p?.status==='credentials_required')return 'credentials_required';
   if(p?.status==='authorization_required')return 'pending_authorization';
@@ -60,7 +61,7 @@
   if(p?.status==='unavailable'||checked)return 'unavailable';
   return 'not_checked';
 }
-  const needsAttention = state => ['expired','authorization_invalid','credentials_required','pending_authorization','refresh_failed','unavailable'].includes(state);
+  const needsAttention = state => ['expired','authorization_invalid','credentials_required','pending_authorization','refresh_failed','refresh_disabled','refresh_rejected','unavailable'].includes(state);
   if (typeof module === 'object' && module.exports && typeof window === 'undefined') {
     module.exports = { connectionState, needsAttention };
     return;
@@ -202,7 +203,10 @@
       pending_authorization:['التفويض غير مكتمل','Authorization pending'],
       authorized_unverified:['التفويض محفوظ · البيانات غير مؤكدة','Authorization saved · data unverified'],
       pending_setup:['بانتظار إعداد الربط','Setup pending'],
-      refresh_failed:['تعذر تجديد الاتصال','Connection refresh failed'],
+      refresh_failed:['تعذر تجديد الاتصال · التفويض محفوظ','Refresh failed · authorization saved'],
+      refresh_disabled:['التفويض محفوظ · التجديد غير مفعّل','Authorization saved · refresh disabled'],
+      refreshing:['جاري تجديد الاتصال تلقائيًا','Automatically renewing connection'],
+      refresh_rejected:['رفض مزود الخدمة تجديد التفويض','Provider rejected authorization renewal'],
       unavailable:['تعذر التحقق من الاتصال','Connection could not be verified'],
       not_checked:['لم يُفحص بعد','Not checked yet'],
     };
@@ -443,12 +447,14 @@
       if(['expired','authorization_invalid'].includes(health(key)))add(node,'small',t('التفويض النهائي مؤجل إلى LIVE. لا يلزم إصدار مفتاح جديد الآن.','Final authorization is deferred to LIVE. No new key is required now.'),'hint');
       if(key==='snapchat'){
         add(node,'small',t('الربط لقراءة تقارير حساب الشركة فقط.','Connect for company account reporting only.'),'hint');
-        if(p?.status!=='connected'){
+        if(['authorization_required','refresh_rejected'].includes(p?.status)){
           const btn=add(node,'button',snapBusy?t('جاري فتح التفويض…','Opening authorization…'):t('ربط حساب سناب شات','Connect Snapchat account'),'btn soft');
           btn.type='button';btn.disabled=fetching||snapBusy||snapState?.status!=='ready';btn.onclick=()=>void startSnap();
           if(snapState?.status==='configuration_required')add(node,'p',t('إعدادات السيرفر غير مكتملة.','Server configuration incomplete.'),'hint');
           if(snapState?.status==='unavailable')add(node,'p',t('تعذر التحقق من جاهزية التفويض.','Authorization readiness could not be verified.'),'hint');
           if(snapMessage){const msg=add(node,'p',t(...snapMessage),'hint');msg.setAttribute('role','status');}
+        }else if(['refresh_disabled','refreshing','refresh_failed'].includes(p?.status)||p?.phase==='refresh'){
+          add(node,'small',t('التفويض محفوظ. لا تعيدي الربط بسبب تأخر التجديد.','Authorization saved. Do not reconnect because renewal is delayed.'),'hint');
         }
       }
       if(p?.status!=='connected'&&lastSuccess.has(key))add(node,'small',t('آخر جلب ناجح في هذه الجلسة','Last successful fetch in this session')+' · '+timestamp(lastSuccess.get(key)),'hint');

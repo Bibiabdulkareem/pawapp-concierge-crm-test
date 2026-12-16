@@ -36,7 +36,7 @@ const user='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',sid='bbbbbbbb-bbbb-4bbb-8bbb-b
 const fixed=new Date('2026-12-16T16:00:00Z');
 const auth='Bearer fixture.'+Buffer.from(JSON.stringify({session_id:sid})).toString('base64url')+'.fixture';
 const fakeKey='fixture-service-role',fakeWorker='fixture-worker-secret-not-a-real-key-1234',fakeToken='fixture-token-not-valid';
-function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12345',advertisers=null,providerStatus=200,flags=true,regionConfirmed=true,rangeFail=false}={}){
+function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12345',advertisers=null,providerStatus=200,flags=true,regionConfirmed=true,rangeFail=false,metadataStatus=200,metadataAccount='12345'}={}){
  const map={SUPABASE_URL:PROJECT,SUPABASE_SERVICE_ROLE_KEY:fakeKey,SUPABASE_ANON_KEY:'fixture-anon',PAWAPP_LIVE_TIKTOK_WORKER_SECRET:fakeWorker,PAWAPP_LIVE_TIKTOK_APP_SECRET:'fixture-app-secret',PAWAPP_LIVE_TIKTOK_ACTIVATION_ADMIN_ID:user,PAWAPP_LIVE_TIKTOK_ADVERTISER_ID:'12345',PAWAPP_LIVE_TIKTOK_REPORT_DATE:'2026-12-15',PAWAPP_LIVE_TIKTOK_REPORT_CURRENCY:'KWD',PAWAPP_LIVE_TIKTOK_EXPECTED_EGRESS_IP:'192.0.2.12',PAWAPP_LIVE_TIKTOK_ENABLED:'true',PAWAPP_LIVE_TIKTOK_REGION_APPROVED:'true'};
  let state=null,connection=null,exchanges=0,reports=0,regionalCalls=0,probes=0;
  if(!flags)delete map.PAWAPP_LIVE_TIKTOK_ENABLED;
@@ -80,7 +80,7 @@ function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12
    if(u.pathname==='/open_api/v1.3/advertiser/info/'){
     assert.equal(opt.headers['Access-Token'],fakeToken);
     assert.deepEqual(JSON.parse(u.searchParams.get('advertiser_ids')),['12345']);
-    return out({code:0,data:{list:[{advertiser_id:'12345',currency:'KWD',timezone:'Asia/Kuwait'}]}});
+    return metadataStatus===200?out({code:0,data:{list:[{advertiser_id:metadataAccount,currency:'KWD',timezone:'Asia/Kuwait'}]}}):out({code:40001,request_id:'fixture-metadata-rejected'},metadataStatus);
    }
    if(u.pathname==='/open_api/v1.3/report/integrated/get/'){
     reports++;assert.equal(opt.headers['Access-Token'],fakeToken);assert.equal(u.searchParams.get('advertiser_id'),'12345');
@@ -141,3 +141,15 @@ assert.equal(persistent.count().exchanges,1);assert.equal(persistent.count().rep
 const noToken=harness();assert.equal((await (await noToken.post('metrics',{period:'maximum'})).json()).status,'authorization_required');
 assert.equal(noToken.count().reports,0);
 console.log('PASS saved token report without reauthorization');
+
+for(const opts of [{metadataStatus:403},{metadataAccount:'54321'}]){
+ const t=harness(opts);await t.h(new Request(await begin(t)));
+ const report=await (await t.post('metrics',{period:'maximum'})).json();
+ assert.equal(report.status,'connected');assert.equal(report.impressions,100);assert.equal(report.clicks,2);
+ assert.equal(report.spend,null);assert.equal(report.currency,null);assert.equal(report.currencyVerified,false);
+ assert.equal(t.count().exchanges,1);assert.equal(t.count().reports,2);assert.equal(t.count().connected,true);
+ const bounded=await (await t.post('metrics',{period:'last_30d'})).json();
+ assert.equal(bounded.status,'authorized');assert.equal(bounded.reportStatus,'account_timezone_unverified');
+ assert.equal(t.count().reports,2);
+}
+console.log('PASS lifetime report succeeds without metadata permission; unverified currency withheld; bounded reports fail closed');

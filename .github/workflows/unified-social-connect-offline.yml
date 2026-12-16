@@ -16,3 +16,14 @@ jobs:
       - run: node --check live/social-platforms.js
       - run: node --test tests/unified-social-connect.mjs
       - run: node tests/google-oauth-core.mjs && node tests/google-callback.mjs && node tests/google-storage.mjs && node tests/social-connection-health.cjs
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/unified-social-connect-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/unified-social-connect-browser.py

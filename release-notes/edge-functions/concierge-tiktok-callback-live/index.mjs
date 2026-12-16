@@ -73,11 +73,22 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     const p=await probe();if(!gate(c,env("SB_REGION"),p))return {status:"authorized",reportStatus:"egress_unverified"};
     const q=new URLSearchParams({advertiser_id:c.account,service_type:"AUCTION",report_type:"BASIC",data_level:"AUCTION_ADVERTISER",dimensions:JSON.stringify(["advertiser_id"]),metrics:JSON.stringify(["spend","impressions","clicks","video_play_actions"]),page:"1",page_size:"10"});
     // Verify currency and reporting timezone from the approved ad account, not CRM assumptions.
-    const aq=new URLSearchParams({advertiser_ids:JSON.stringify([c.account]),fields:JSON.stringify(["advertiser_id","currency","timezone"])});
-    const ar=await req(API+"advertiser/info/?"+aq,{headers:{"Access-Token":token,Accept:"application/json"}});
-    const ab=await ar.json().catch(()=>null),rows=ab?.data?.list;
-    if(!ar.ok||ab?.code!==0||!Array.isArray(rows)||rows.length!==1||String(rows[0]?.advertiser_id)!==c.account||! /^[A-Z]{3}$/.test(rows[0]?.currency||""))return {status:"authorized",reportStatus:"account_metadata_unverified"};
-    const currency=rows[0].currency,timezone=rows[0].timezone;
+    // A read-only report does not require account-management permission. Treat
+    // metadata as independent verification; never label an unverified currency.
+    async function metadata(){
+     try{
+      const aq=new URLSearchParams({advertiser_ids:JSON.stringify([c.account]),fields:JSON.stringify(["advertiser_id","currency","timezone"])});
+      const ar=await req(API+"advertiser/info/?"+aq,{headers:{"Access-Token":token,Accept:"application/json"}});
+      const ab=await ar.json().catch(()=>null),rows=ab?.data?.list;
+      const matched=ar.ok&&ab?.code===0&&Array.isArray(rows)&&rows.length===1&&String(rows[0]?.advertiser_id)===c.account;
+      log("tiktok_account_metadata",{...diagnostic(ar,ab,[token,c.key,c.worker,c.secret]),matched,period});
+      return matched?{currency:typeof rows[0].currency==="string"&&/^[A-Z]{3}$/.test(rows[0].currency)?rows[0].currency:null,timezone:typeof rows[0].timezone==="string"?rows[0].timezone:null}:null;
+     }catch{log("tiktok_account_metadata",{period,matched:false,bodyType:"unavailable"});return null;}
+    }
+    // Date-bounded reports require a verified account timezone. Lifetime totals
+    // do not, so retrieve them first, with no dependency on account metadata.
+    let accountMeta=period==="maximum"?null:await metadata();
+    const timezone=accountMeta?.timezone;
     let from=null,to=null;
     if(period==="maximum")q.set("query_lifetime","true");
     else{
@@ -94,9 +105,11 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     log("tiktok_period_report",{...diagnostic(rr,body,[token,c.key,c.worker,c.secret]),period,reportKind:report?.kind||null,publicIp:p.publicIp});
     if(!report)return {status:"authorized",reportStatus:"provider_unavailable"};
     const integer=v=>v!=null&&/^\d+$/.test(String(v))&&Number.isSafeInteger(Number(v))?Number(v):null;
-    const m=report.metrics,spend=m?Number(m.spend):null,impressions=integer(m?.impressions),clicks=integer(m?.clicks);
-    if(m&&(!Number.isFinite(spend)||impressions===null||clicks===null))return {status:"authorized",reportStatus:"invalid_metrics"};
-    return {status:"connected",period,currency,reportKind:report.kind,from,to,spend,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
+    const m=report.metrics,rawSpend=m?Number(m.spend):null,impressions=integer(m?.impressions),clicks=integer(m?.clicks);
+    if(m&&(!Number.isFinite(rawSpend)||impressions===null||clicks===null))return {status:"authorized",reportStatus:"invalid_metrics"};
+    if(period==="maximum"&&m)accountMeta=await metadata();
+    const currency=accountMeta?.currency??null;
+    return {status:"connected",period,currency,currencyVerified:currency!==null,reportKind:report.kind,from,to,spend:currency?rawSpend:null,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
    }catch{return {status:"authorized",reportStatus:"unavailable"};}
   })();
   reading.set(period,run);try{return await run;}finally{reading.delete(period);}

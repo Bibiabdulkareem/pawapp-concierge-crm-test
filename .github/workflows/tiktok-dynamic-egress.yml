@@ -1,0 +1,22 @@
+name: TikTok dynamic egress and diagnostics QA
+on:
+  push:
+    branches: ["qa/tiktok-dynamic-egress-20261216"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/tiktok-dynamic-egress-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check release-notes/edge-functions/concierge-tiktok-callback-live/index.mjs
+      - run: node --check live/social-platforms.js
+      - run: node tests/tiktok-live-gates.mjs
+      - run: node tests/social-connection-health.cjs
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/tiktok-dynamic-egress-browser.py

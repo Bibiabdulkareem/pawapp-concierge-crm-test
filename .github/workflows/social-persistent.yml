@@ -14,3 +14,4 @@ jobs:
         with:
           persist-credentials: false
       - run: node tests/tiktok-live-gates.mjs
+      - run: node tests/snap-persistent.mjs

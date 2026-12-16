@@ -18,3 +18,78 @@ assert.equal(requests,0);
 assert.equal((await createHandler(()=>undefined,fetcher)(new Request(CALLBACK))).status,503);
 assert.equal(requests,0);
 console.log("PASS: isolated gates, blocked unconfigured callback, rejected untrusted worker, region/IP mismatch, report validation and empty versus failure. No real network.");
+
+// Full end-to-end fixture: simulated Kuwait-nearest gateway to pinned Seoul worker.
+// Synthetic IDs and token only; fail closed on any unhandled URL. Never contact providers.
+const user='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',sid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const fixed=new Date('2026-12-16T16:00:00Z');
+const auth='Bearer fixture.'+Buffer.from(JSON.stringify({session_id:sid})).toString('base64url')+'.fixture';
+const fakeKey='fixture-service-role',fakeWorker='fixture-worker-secret-not-a-real-key-1234',fakeToken='fixture-token-not-valid';
+function harness({ip='192.0.2.12',active=true,admin=true,advertiser='12345',providerStatus=200}={}){
+ const map={SUPABASE_URL:PROJECT,SUPABASE_SERVICE_ROLE_KEY:fakeKey,SUPABASE_ANON_KEY:'fixture-anon',PAWAPP_LIVE_TIKTOK_WORKER_SECRET:fakeWorker,PAWAPP_LIVE_TIKTOK_APP_SECRET:'fixture-app-secret',PAWAPP_LIVE_TIKTOK_ACTIVATION_ADMIN_ID:user,PAWAPP_LIVE_TIKTOK_ADVERTISER_ID:'12345',PAWAPP_LIVE_TIKTOK_REPORT_DATE:'2026-12-15',PAWAPP_LIVE_TIKTOK_REPORT_CURRENCY:'KWD',PAWAPP_LIVE_TIKTOK_EXPECTED_EGRESS_IP:'192.0.2.12',PAWAPP_LIVE_TIKTOK_ENABLED:'true',PAWAPP_LIVE_TIKTOK_REGION_APPROVED:'true'};
+ let state=null,connection=null,exchanges=0,reports=0,regionalCalls=0;
+ const logs=[];
+ const out=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json'}});
+ let worker;
+ const f=async(url,opt={})=>{
+  const u=new URL(url);const body=opt.body?JSON.parse(opt.body):null;
+  if(u.href===CALLBACK){
+   assert.equal(opt.headers['x-region'],'ap-northeast-2');
+   assert.equal(opt.headers['x-paw-worker'],fakeWorker);
+   regionalCalls++;
+   const res=await worker(new Request(url,{method:'POST',headers:opt.headers,body:opt.body}));
+   const hh=new Headers(res.headers);hh.set('x-sb-edge-region','ap-northeast-2');
+   return new Response(await res.text(),{status:res.status,headers:hh});
+  }
+  if(u.href==='https://checkip.amazonaws.com/')return new Response(ip+'\n');
+  if(u.origin===PROJECT){
+   if(u.pathname==='/auth/v1/user')return opt.headers.Authorization===auth?out({id:user}):out({},401);
+   if(u.pathname==='/rest/v1/rpc/is_test_admin')return out(admin);
+   if(u.pathname==='/rest/v1/rpc/test_marketing_oauth_session_active'){assert.equal(body.p_user_id,user);assert.equal(body.p_session_id,sid);return out(active);}
+   if(u.pathname==='/rest/v1/test_tiktok_connection')return out(connection?[connection]:[]);
+   if(u.pathname==='/rest/v1/test_tiktok_oauth_states'){
+    if(opt.method==='POST'){assert.equal(body.admin_id,user);assert.equal(body.session_id,sid);assert.equal(state,null);state={...body};return out([state],201);}
+    if(opt.method==='PATCH'){
+     if(!state||u.searchParams.get('nonce')!=='eq.'+state.nonce||Date.parse(state.expires_at)<=fixed.getTime())return out([]);
+     state.expires_at=body.expires_at;return out([{admin_id:user,session_id:sid}]);
+    }
+    return out(state?[state]:[]);
+   }
+   if(u.pathname==='/rest/v1/rpc/test_store_tiktok_connection'){assert.equal(body.token,fakeToken);assert.deepEqual(body.advertisers,['12345']);connection={connected_at:fixed.toISOString()};return new Response(null,{status:204});}
+  }
+  if(u.origin==='https://business-api.tiktok.com'){
+   if(u.pathname==='/open_api/v1.3/oauth2/access_token/'){
+    exchanges++;assert.equal(opt.method,'POST');assert.equal(body.auth_code,'fixture-code');assert.equal(body.secret,'fixture-app-secret');
+    return providerStatus===200?out({code:0,data:{access_token:fakeToken,advertiser_ids:[advertiser]}}):new Response(null,{status:providerStatus});
+   }
+   if(u.pathname==='/open_api/v1.3/report/integrated/get/'){
+    reports++;assert.equal(opt.headers['Access-Token'],fakeToken);assert.equal(u.searchParams.get('advertiser_id'),'12345');
+    return out(data);
+   }
+  }
+  throw Error('Unexpected fixture request: '+u.pathname);
+ };
+ worker=createHandler(n=>n==='SB_REGION'?'ap-northeast-2':map[n],f,()=>fixed,x=>logs.push(x));
+ const h=createHandler(n=>n==='SB_REGION'?'ap-south-1':map[n],f,()=>fixed,x=>logs.push(x));
+ return {h,logs,count:()=>({exchanges,reports,regionalCalls,connected:!!connection}),post:action=>h(new Request(CALLBACK,{method:'POST',headers:{Authorization:auth},body:JSON.stringify({action})}))};
+}
+async function begin(t){
+ const response=await t.post('start');assert.equal(response.status,200);
+ const started=await response.json();assert.equal(started.status,'ready');
+ const url=new URL(started.url);assert.equal(url.origin,'https://business-api.tiktok.com');assert.equal(url.searchParams.get('redirect_uri'),CALLBACK);
+ return CALLBACK+'?state='+url.searchParams.get('state')+'&auth_code=fixture-code';
+}
+const ok=harness(),callback=await begin(ok);
+assert.equal((await ok.h(new Request(callback))).headers.get('Location').includes('tiktok=authorized'),true);
+assert.equal(ok.count().exchanges,1);assert.equal(ok.count().reports,1);assert.equal(ok.count().connected,true);
+assert.equal((await ok.h(new Request(callback))).headers.get('Location').includes('tiktok=failed'),true);
+assert.equal(ok.count().exchanges,1);assert.equal(ok.count().reports,1);
+assert.equal((await ok.post('status')).status,200);
+assert.equal((await ok.post('start')).status,409);
+for(const row of ok.logs){const line=JSON.stringify(row);for(const secret of [fakeToken,fakeWorker,fakeKey,'fixture-app-secret','fixture-code'])assert.equal(line.includes(secret),false);}
+const blocked=harness({ip:'192.0.2.13'});assert.equal((await blocked.post('start')).status,409);assert.equal(blocked.count().exchanges,0);
+const noAdmin=harness({admin:false});assert.equal((await noAdmin.post('start')).status,403);assert.equal(noAdmin.count().exchanges,0);
+const expiredSession=harness({active:false});const expiredCallback=await begin(expiredSession);await expiredSession.h(new Request(expiredCallback));assert.equal(expiredSession.count().exchanges,0);assert.equal(expiredSession.count().connected,false);
+const wrong=harness({advertiser:'54321'});const wrongCallback=await begin(wrong);await wrong.h(new Request(wrongCallback));assert.equal(wrong.count().exchanges,1);assert.equal(wrong.count().reports,0);assert.equal(wrong.count().connected,false);
+const denied=harness({providerStatus:403});const deniedCallback=await begin(denied);await denied.h(new Request(deniedCallback));await denied.h(new Request(deniedCallback));assert.equal(denied.count().exchanges,1);assert.equal(denied.count().reports,0);assert.equal(denied.count().connected,false);
+console.log('PASS: complete mocked callback, pinned worker, active administrator and session, one exchange, one report, replay lock, wrong account, denied IP, 403 without retry, sanitized logging.');

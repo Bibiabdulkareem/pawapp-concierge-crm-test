@@ -17,6 +17,7 @@
   let failed = false;
   let lastCheckAt = null, tiktokState = null, checkTimerStarted = false;
   const googleStates=Object.create(null), googleBusy=new Set(), googleMessages=Object.create(null);
+  let snapState=null,snapBusy=false,snapMessage=null;
   const lastSuccess = new Map();
   const AUTO_CHECK_MS = 15 * 60 * 1000;
   function connectionState(key,p,fetching,failed,checked){
@@ -364,7 +365,7 @@
     const status=disclosure(root,'connection-status',t('حالة الربط وإحصائيات الحسابات','Connection status & account insights'));
     status.setAttribute('data-paw-connection-status','');
     add(status,'p',t('آخر محاولة فحص: ','Last check attempt: ')+timestamp(lastCheckAt),'hint');
-    add(status,'p',t('يتحدث الفحص كل ١٥ دقيقة أثناء فتح صفحة التسويق فقط. التفويضات النهائية مؤجلة حسب خطة LIVE.','Checks refresh every 15 minutes while Marketing is open. Final authorizations are deferred to the LIVE cutover.'),'hint');
+    add(status,'p',t('يتحدث الفحص كل ١٥ دقيقة أثناء فتح صفحة التسويق فقط. يتم التفويض من حساب الشركة.','Checks refresh every 15 minutes while Marketing is open. Authorize using the company account.'),'hint');
     const check=add(status,'button',fetching?t('جاري الفحص…','Checking…'):t('فحص الاتصال الآن','Check connections now'),'btn soft');check.type='button';check.disabled=fetching;check.onclick=refreshMetrics;
     if(issueKeys.length){
       const warning=add(status,'p',t('تحتاج مراجعة: ','Needs attention: ')+issueKeys.map(name).join('، '),'hint');warning.setAttribute('role','status');
@@ -407,7 +408,16 @@
       }
       if(arStatus){add(node,'small',t(arDetail,enDetail),'hint');continue;}
       if(['expired','authorization_invalid'].includes(health(key)))add(node,'small',t('التفويض النهائي مؤجل إلى LIVE. لا يلزم إصدار مفتاح جديد الآن.','Final authorization is deferred to LIVE. No new key is required now.'),'hint');
-      if(key==='snapchat')add(node,'small',t('التجديد التلقائي عند الحاجة مبرمج مسبقاً.','On-demand automatic refresh is already implemented.'),'hint');
+      if(key==='snapchat'){
+        add(node,'small',t('الربط لقراءة تقارير حساب الشركة فقط.','Connect for company account reporting only.'),'hint');
+        if(p?.status!=='connected'){
+          const btn=add(node,'button',snapBusy?t('جاري فتح التفويض…','Opening authorization…'):t('ربط حساب سناب شات','Connect Snapchat account'),'btn soft');
+          btn.type='button';btn.disabled=fetching||snapBusy||snapState?.status!=='ready';btn.onclick=()=>void startSnap();
+          if(snapState?.status==='configuration_required')add(node,'p',t('إعدادات السيرفر غير مكتملة.','Server configuration incomplete.'),'hint');
+          if(snapState?.status==='unavailable')add(node,'p',t('تعذر التحقق من جاهزية التفويض.','Authorization readiness could not be verified.'),'hint');
+          if(snapMessage){const msg=add(node,'p',t(...snapMessage),'hint');msg.setAttribute('role','status');}
+        }
+      }
       if(p?.status!=='connected'&&lastSuccess.has(key))add(node,'small',t('آخر جلب ناجح في هذه الجلسة','Last successful fetch in this session')+' · '+timestamp(lastSuccess.get(key)),'hint');
       if(key==='whatsapp') {
         if(p?.status==='available'){
@@ -454,6 +464,27 @@
     }
   }
 
+  async function snapInvoke(action){
+    if(window.PAWAPP_AUTH?.access?.role!=='admin')throw Error('Admin only');
+    const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-snap-callback-live',{body:{action}});
+    if(r?.error||typeof r?.data?.status!=='string')throw Error('Snapchat unavailable');
+    return r.data;
+  }
+  async function checkSnap(){try{snapState=await snapInvoke('status');}catch{snapState={status:'unavailable'};}}
+  async function startSnap(){
+    if(snapBusy||snapState?.status!=='ready'||results?.snapchat?.status==='connected'||window.PAWAPP_AUTH?.access?.role!=='admin')return;
+    snapBusy=true;snapMessage=null;
+    const current=()=>document.querySelector('[data-paw-platform-insights]');
+    if(current())render(current());
+    try{
+      const r=await snapInvoke('start');
+      if(r.status!=='ready'||typeof r.url!=='string')throw Error('Not ready');
+      const u=new URL(r.url);
+      if(u.origin!=='https://accounts.snapchat.com'||u.pathname!=='/login/oauth2/authorize'||u.username||u.password)throw Error('Unexpected URL');
+      window.location.assign(u.href);
+    }catch{snapMessage=['تعذر فتح تفويض سناب شات. افحصي الاتصال مرة أخرى.','Could not open Snapchat authorization. Check connection again.'];}
+    finally{snapBusy=false;if(current())render(current());}
+  }
   async function googleInvoke(platform,action,extra={}){
     if(window.PAWAPP_AUTH?.access?.role!=='admin')throw Error('Admin only');
     const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-google-callback-live',{body:{platform,action,...extra}});
@@ -496,7 +527,7 @@
       const [insights,tiktok]=await Promise.allSettled([
         client.functions.invoke('concierge-social-insights-live',{body:{adPeriod}}),
         client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'status'}}),
-        checkGoogle('youtube'),checkGoogle('googleAds')
+        checkGoogle('youtube'),checkGoogle('googleAds'),checkSnap()
       ]);
       tiktokState=tiktok.status==='fulfilled'&&!tiktok.value?.error?tiktok.value?.data:null;
       const value=insights.status==='fulfilled'?insights.value:null;

@@ -42,13 +42,12 @@ async function reportRequest(fetcher,url,accessToken,body,extraHeaders={}){
  return data;
 }
 function numeric(v){if(v===null||v===''||v===undefined||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Invalid metric');return Number(v);}
-export async function readGoogleAds({customerId,accessToken,developerToken,loginCustomerId,from,to,fetcher=fetch}){
+export async function readGoogleAds({customerId,accessToken,loginCustomerId,from,to,fetcher=fetch}){
  validateDates(from,to);
  if(typeof customerId!=='string'||!/^\d{10}$/.test(customerId))throw Error('Invalid customer ID');
- if(typeof developerToken!=='string'||!developerToken.trim()||/[\r\n]/.test(developerToken))throw Error('Missing developer token');
  if(loginCustomerId&&!/^\d{10}$/.test(loginCustomerId))throw Error('Invalid manager customer ID');
  const url='https://googleads.googleapis.com/v26/customers/'+customerId+'/googleAds:search';
- const extraHeaders={'developer-token':developerToken,...(loginCustomerId?{'login-customer-id':loginCustomerId}:{})};
+ const extraHeaders=loginCustomerId?{'login-customer-id':loginCustomerId}:{};
  const search=query=>reportRequest(fetcher,url,accessToken,{query},extraHeaders);
  const identity=await search('SELECT customer.id, customer.currency_code, customer.test_account FROM customer');
  const c=identity.results?.[0]?.customer;

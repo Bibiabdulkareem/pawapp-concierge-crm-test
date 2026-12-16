@@ -15,9 +15,9 @@ export function createHandler(env,{store,fetcher=fetch}={}){
   const cfg={clientId:env('PAWAPP_LIVE_GOOGLE_CLIENT_ID'),clientSecret:env('PAWAPP_LIVE_GOOGLE_CLIENT_SECRET'),redirectUri:endpoint};
   const url=new URL(request.url);
   const asset=p=>p==='youtube'?env('PAWAPP_LIVE_YOUTUBE_CHANNEL_ID'):env('PAWAPP_LIVE_GOOGLE_ADS_CUSTOMER_ID');
-  const developerToken=env('PAWAPP_LIVE_GOOGLE_ADS_DEVELOPER_TOKEN'),loginCustomerId=env('PAWAPP_LIVE_GOOGLE_ADS_LOGIN_CUSTOMER_ID');
-  const configured=p=>!!cfg.clientId&&!!cfg.clientSecret&&(p==='youtube'?/^UC[A-Za-z0-9_-]{22}$/.test(asset(p)||''):env('PAWAPP_LIVE_GOOGLE_ADS_ENABLED')==='true'&&/^\d{10}$/.test(asset(p)||'')&&typeof developerToken==='string'&&!!developerToken.trim()&&!/[\r\n]/.test(developerToken)&&(!loginCustomerId||/^\d{10}$/.test(loginCustomerId)));
-  const report=(p,t,from,to)=>p==='youtube'?readYouTube({channelId:asset(p),accessToken:t,from,to,fetcher}):readGoogleAds({customerId:asset(p),accessToken:t,developerToken,loginCustomerId,from,to,fetcher});
+  const loginCustomerId=env('PAWAPP_LIVE_GOOGLE_ADS_LOGIN_CUSTOMER_ID');
+  const configured=p=>!!cfg.clientId&&!!cfg.clientSecret&&(p==='youtube'?/^UC[A-Za-z0-9_-]{22}$/.test(asset(p)||''):env('PAWAPP_LIVE_GOOGLE_ADS_ENABLED')==='true'&&/^\d{10}$/.test(asset(p)||'')&&(!loginCustomerId||/^\d{10}$/.test(loginCustomerId)));
+  const report=(p,t,from,to)=>p==='youtube'?readYouTube({channelId:asset(p),accessToken:t,from,to,fetcher}):readGoogleAds({customerId:asset(p),accessToken:t,loginCustomerId,from,to,fetcher});
   if(request.method==='GET'){
    if(!url.search)return json({status:'callback_ready',environment:'LIVE'});
    const state=url.searchParams.get('state')||'';

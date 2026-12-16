@@ -77,6 +77,11 @@ function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12
     exchanges++;assert.equal(opt.method,'POST');assert.equal(body.auth_code,'fixture-code');assert.equal(body.secret,'fixture-app-secret');
     return providerStatus===200?out({code:0,data:{access_token:fakeToken,advertiser_ids:advertisers??[advertiser]}}):new Response(null,{status:providerStatus});
    }
+   if(u.pathname==='/open_api/v1.3/advertiser/info/'){
+    assert.equal(opt.headers['Access-Token'],fakeToken);
+    assert.deepEqual(JSON.parse(u.searchParams.get('advertiser_ids')),['12345']);
+    return out({code:0,data:{list:[{advertiser_id:'12345',currency:'KWD',timezone:'Asia/Kuwait'}]}});
+   }
    if(u.pathname==='/open_api/v1.3/report/integrated/get/'){
     reports++;assert.equal(opt.headers['Access-Token'],fakeToken);assert.equal(u.searchParams.get('advertiser_id'),'12345');
     return out(data);
@@ -131,7 +136,7 @@ console.log('PASS approved advertiser in multi-account response; only approved a
 
 const persistent=harness();await persistent.h(new Request(await begin(persistent)));
 const report=await (await persistent.post('metrics',{period:'maximum'})).json();
-assert.equal(report.status,'connected');assert.equal(report.period,'maximum');assert.equal(report.spend,1);assert.equal(report.impressions,100);assert.equal(report.clicks,2);
+assert.equal(report.status,'connected');assert.equal(report.currency,'KWD');assert.equal(report.period,'maximum');assert.equal(report.spend,1);assert.equal(report.impressions,100);assert.equal(report.clicks,2);
 assert.equal(persistent.count().exchanges,1);assert.equal(persistent.count().reports,2);
 const noToken=harness();assert.equal((await (await noToken.post('metrics',{period:'maximum'})).json()).status,'authorization_required');
 assert.equal(noToken.count().reports,0);

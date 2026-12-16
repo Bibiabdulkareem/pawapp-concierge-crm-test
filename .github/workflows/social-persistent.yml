@@ -1,12 +1,12 @@
 name: Persistent TikTok reporting QA
 on:
   push:
-    branches: ["qa/social-persistent-20261217"]
+    branches: ["qa/tiktok-report-metadata-20261217"]
 permissions:
   contents: read
 jobs:
   offline:
-    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/social-persistent-20261217'
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/tiktok-report-metadata-20261217'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:

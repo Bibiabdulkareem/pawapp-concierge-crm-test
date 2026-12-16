@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>PawApp | WhatsApp connection preview</title>
+<style>
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#173465;background:#f2f5f9}*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px}main{width:min(100%,590px);background:white;border:1px solid #dbe3ee;border-radius:20px;overflow:hidden;box-shadow:0 8px 35px #1734650b}header{background:#19366b;color:white;padding:24px}header span{color:#f8d448;font-size:12px;font-weight:700;letter-spacing:.04em}h1{font-size:24px;line-height:1.4;margin:8px 0 0}section{padding:24px;display:grid;gap:18px}p{margin:0;line-height:1.8}aside{padding:16px;border:1px solid #dee5ee;background:#f6f8fb;border-radius:12px;font-size:14px;line-height:1.8}button{border:0;border-radius:12px;background:#19366b;color:white;font:inherit;font-weight:700;padding:16px;cursor:pointer}button:disabled{opacity:.48;cursor:not-allowed}button:focus-visible{outline:3px solid #e0b41c;outline-offset:3px}#status{font-size:14px;color:#4c5d73;min-height:48px}label{font-size:14px;line-height:1.7;display:flex;gap:10px;align-items:flex-start}input{width:18px;height:18px;flex:none;accent-color:#19366b}small{font-size:12px;color:#5f7085}a{color:#19366b}bdi{font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<header><span>PAWAPP CONCIERGE / TEST PREVIEW</span><h1>معاينة ربط واتساب الشركة</h1></header>
+<section>
+<p>فحص ظهور خيار استخدام WhatsApp Business مع واجهة Cloud API لنفس الرقم، قبل ربطه فعلياً.</p>
+<aside><strong>معاينة فقط.</strong> لا تكمل تسجيل الرقم، ولا تمسح رمز QR، ولا توافق على مشاركة المحادثات أو صلاحيات إضافية. لا تحفظ هذه الصفحة مفاتيح أو رسائل أو رموز تفويض، ولا ترسل طلبات إلى قاعدة بيانات الكونسيرج.</aside>
+<label><input id="ack" type="checkbox" disabled>أفهم أن الاختبار يقتصر على معاينة الخيارات وأن الربط النهائي غير معتمد.</label>
+<button id="launch" disabled>فتح نافذة Meta</button>
+<p id="status" role="status" aria-live="polite">جاري التحقق من بيئة المعاينة.</p>
+<small>لا يتطلب هذا النموذج أي إدخال لكلمة مرور أو رمز تحقق خارج نافذة Meta الرسمية.</small>
+</section>
+</main>
+<script>
+'use strict';
+(() => {
+ const targetOrigin='https://bibiabdulkareem.github.io';
+ const targetPath='/pawapp-concierge-crm-test/whatsapp-connect-preview/';
+ const appId='1166390872590325', configId='3131477233862461';
+ const ack=document.getElementById('ack'), launch=document.getElementById('launch'), status=document.getElementById('status');
+ const setStatus=s=>{status.textContent=s;};
+ let ready=false, active=false;
+ const update=()=>{ack.disabled=!ready||active;launch.disabled=!ready||active||!ack.checked;};
+ if(location.origin!==targetOrigin||location.pathname!==targetPath){setStatus('نسخة محلية للمعاينة فقط. تشغيل Meta يتطلب استضافة HTTPS معتمدة ومراجعة صلاحيات المسؤول.');return;}
+ // This is a pre-consent diagnostic only. Do not use for production onboarding.
+ ack.addEventListener('change',update);
+ window.fbAsyncInit=()=>{
+   try{window.FB.init({appId,version:'v27.0',cookie:false,xfbml:false,autoLogAppEvents:false});ready=true;setStatus('نافذة Meta جاهزة للمعاينة. توقف قبل تأكيد أي ربط.');update();}
+   catch{setStatus('تعذر تهيئة SDK. راجع إعدادات Meta.');}
+ };
+ launch.addEventListener('click',()=>{
+   if(!ready||active||!ack.checked)return;
+   active=true;update();setStatus('تم طلب فتح نافذة Meta. لا تكمل التفويض أو ربط الرقم.');
+   try{window.FB.login(response=>{
+     active=false;ack.checked=false;update();
+     if(response&&response.authResponse){setStatus('أعاد Meta استجابة تفويض. لم يتم تخزينها أو استبدالها بمفتاح. الربط النهائي غير مؤكد.');}
+     else{setStatus('أغلقت نافذة Meta أو لم يكتمل التفويض. لم تتغير إعدادات الكونسيرج.');}
+   },{config_id:configId,response_type:'code',override_default_response_type:true,extras:{version:'v4',setup:{},featureType:'whatsapp_business_app_onboarding',sessionInfoVersion:'3'}});}
+   catch{active=false;ack.checked=false;update();setStatus('تعذر فتح النافذة. تأكد من السماح بالنوافذ المنبثقة وإعدادات التطبيق.');}
+ });
+ window.addEventListener('message',event=>{
+   if(!active||!['https://www.facebook.com','https://web.facebook.com'].includes(event.origin))return;
+   let info;try{info=typeof event.data==='string'?JSON.parse(event.data):event.data;}catch{return;}
+   if(!info||info.type!=='WA_EMBEDDED_SIGNUP')return;
+   if(info.event==='ERROR'){setStatus('أبلغ Meta عن خطأ في مسار التسجيل. توقف وراجع الأهلية.');}
+   if(info.event==='CANCEL'){setStatus('تم إلغاء المسار. لم نؤكد ربط الرقم.');}
+   if(['FINISH','FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'].includes(info.event)){setStatus('وصل حدث إنهاء من Meta. لا يعتبر هذا إثبات ربط الكونسيرج؛ لم تحفظ بيانات التفويض.');}
+ });
+ const sdk=document.createElement('script');sdk.src='https://connect.facebook.net/en_US/sdk.js';sdk.async=true;sdk.crossOrigin='anonymous';sdk.onerror=()=>setStatus('لم يتم تحميل SDK. تحقق من الاتصال وإعدادات المتصفح.');document.head.appendChild(sdk);
+})();
+</script>
+</body>
+</html>

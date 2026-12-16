@@ -43,6 +43,8 @@
     return 'pending_setup';
   }
   if(key==='tiktok'){
+    if(p?.status==='connected')return 'connected';
+    if(p?.status==='authorization_required')return 'pending_authorization';
     if(p?.status==='authorized')return 'authorized_unverified';
     if(p?.status==='ready')return 'pending_authorization';
     if(p?.status==='credentials_required'||p?.status==='configuration_required')return 'credentials_required';
@@ -106,6 +108,8 @@
     if(snap?.status==='connected' && snap.period===period && !snap.hasMore && valid(snap[metric])) {
       rows.push({key:'snapchat',value:snap[metric],currency:snap.currency});
     }
+    const tt=data?.tiktok;
+    if(tt?.status==='connected'&&tt.period===period&&valid(tt[metric]))rows.push({key:'tiktok',value:tt[metric],currency:tt.currency});
     const meta=data?.metaAds;
     if(meta?.status==='connected' && meta.period===period) {
       const summary=meta.summary;
@@ -151,7 +155,7 @@
     const data=fetching?null:results;
     const isLive=key=>data?.[key]?.status==='connected';
     const ads=key=>isLive(key)&&data[key].period===adPeriod?data[key]:null;
-    const snap=ads('snapchat'),meta=ads('metaAds');
+    const snap=ads('snapchat'),meta=ads('metaAds'),tiktokReport=ads('tiktok');
     const metaSummary=meta?.summary;
     const snapSummary=snap&&!snap.hasMore?snap:null;
 
@@ -286,9 +290,9 @@
 
     const compare=disclosure(root,'account-comparison',t('إجماليات الحسابات وتفاصيل تكلفة الإعلان','Account totals & advertising cost details'));
     const comparison=add(compare,'div','','pm-compact-list');
-    for(const key of ['snapchat','metaAds']) {
-      const report=key==='snapchat'?snap:meta;
-      const summary=key==='snapchat'?snapSummary:metaSummary;
+    for(const key of ['snapchat','metaAds','tiktok']) {
+      const report=key==='snapchat'?snap:key==='tiktok'?tiktokReport:meta;
+      const summary=key==='snapchat'?snapSummary:key==='tiktok'?tiktokReport:metaSummary;
       const node=disclosure(comparison,'compare-'+key,name(key),'pm-platform');
       node.style.setProperty('--pm-color',color(key));
       const headline=node.querySelector('summary');
@@ -307,7 +311,7 @@
         [key==='snapchat'?t('تكلفة السحب','Cost per swipe'):t('تكلفة النقرة (CPC)','CPC'),cash(e.cpc,summary.currency)],
         [key==='snapchat'?t('نسبة السحب','Swipe rate'):t('نسبة النقر (CTR)','CTR'),percent(e.rate)],
       ];
-      if(key==='snapchat')rows.push([t('مشاهدات الفيديو','Video views'),number(summary.videoViews)]);
+      if(key==='snapchat'||key==='tiktok')rows.push([t('مشاهدات الفيديو','Video views'),number(summary.videoViews)]);
       for(const [label,value] of rows)add(node,'small',label+' · '+value);
       if(summary.from&&summary.to)add(node,'small',String(summary.from).slice(0,10)+' – '+String(summary.to).slice(0,10),'hint').dir='ltr';
     }
@@ -343,7 +347,7 @@
     for(const key of ['snapchat','instagram','facebook','tiktok','whatsapp','youtube','googleAds']){
       const group=crmGroups.get(key==='googleAds'?'google':key);
       const distinct=crmReady?(group?.phones.size??0):null,cases=crmReady?(group?.cases??0):null,completed=crmReady?(group?.completed??0):null;
-      const report=key==='snapchat'?snapSummary:['instagram','facebook'].includes(key)?aggregatePlacement(key):null;
+      const report=key==='snapchat'?snapSummary:key==='tiktok'?tiktokReport:['instagram','facebook'].includes(key)?aggregatePlacement(key):null;
       const node=disclosure(acquisitionList,'acquisition-'+key,name(key),'pm-platform');node.style.setProperty('--pm-color',color(key));
       add(node.querySelector('summary'),'small',t('عملاء مسجلون','Recorded customers')+' · '+number(distinct)+' | '+t('عمليات','Cases')+' · '+number(cases),'hint');
       const grid=add(node,'div','','pm-platform-kpis');
@@ -389,7 +393,10 @@
       node.style.setProperty('--pm-color',c);
       add(node.querySelector('summary'),'small',sourceStatus(key),'hint');
       if(key==='tiktok'){
-        add(node,'small',health(key)==='authorized_unverified'?t('التفويض محفوظ في LIVE، ولم يُثبت جلب الإحصائيات بعد.','Authorization is stored in LIVE; retrieving insights is not yet verified.'):t('حالة التفويض من خدمة LIVE، وليست إثبات اتصال بحساب الإعلانات.','Authorization status comes from LIVE; it is not proof of ad-account connectivity.'),'hint');
+        if(tiktokReport){
+          add(node,'small',tiktokReport.reportKind==='empty'?t('تم جلب التقرير بنجاح، ولا توجد سجلات للفترة.','Report retrieved successfully; no records for the period.'):t('تم جلب التقرير باستخدام التفويض المحفوظ.','Report retrieved using saved authorization.'),'hint');
+          add(node,'small',t('آخر تحديث','Last fetched')+' · '+timestamp(tiktokReport.updatedAt),'hint');
+        }else add(node,'small',health(key)==='authorized_unverified'?t('التفويض محفوظ في LIVE، ولم يُثبت جلب الإحصائيات بعد.','Authorization is stored in LIVE; retrieving insights is not yet verified.'):t('حالة التفويض من خدمة LIVE، وليست إثبات اتصال بحساب الإعلانات.','Authorization status comes from LIVE; it is not proof of ad-account connectivity.'),'hint');
         const probe=add(node,'button',tiktokProbeBusy?t('جاري فحص السيرفر…','Checking server…'):t('فحص سيرفر TikTok','Check TikTok server'),'btn soft');
         probe.type='button';probe.disabled=fetching||tiktokProbeBusy;probe.onclick=()=>void checkTikTokServer();
         add(node,'small',t('الفحص للمنطقة وعنوان الخروج فقط، بدون تفويض أو إرسال طلب إلى TikTok.','This checks the server region and egress only, without authorization or a TikTok request.'),'hint');
@@ -411,6 +418,7 @@
           const msg=tiktokProbe.status==='probe_ok'?t('تم فحص منطقة السيرفر: ','Server region checked: ')+tiktokProbe.region+' · IP: '+tiktokProbe.publicIp+(tiktokProbe.rangeVerified?t(' (تم التحقق من نطاق الشبكة؛ قد يتغير العنوان)',' (network range verified; address may change)'):''):messages[tiktokProbe.status]||messages.unavailable;
           const output=add(node,'p',msg,'hint');output.setAttribute('role','status');output.setAttribute('data-tiktok-preflight',tiktokProbe.status);
         }
+        if(tiktokState?.status==='authorized'||tiktokState?.status==='connected')continue;
         const start=add(node,'button',tiktokStartBusy?t('جاري فتح التفويض…','Opening authorization…'):t('ربط حساب TikTok','Connect TikTok account'),'btn soft');
         start.type='button';start.disabled=fetching||tiktokStartBusy||tiktokState?.status!=='ready';start.onclick=()=>void startTikTok();
         if(tiktokStartMessage){const msg=add(node,'p',t(...tiktokStartMessage),'hint');msg.setAttribute('role','status');msg.setAttribute('data-tiktok-start-message','');}
@@ -602,14 +610,14 @@
       const client=window.PAWAPP_AUTH.client;
       const [insights,tiktok]=await Promise.allSettled([
         client.functions.invoke('concierge-social-insights-live',{body:{adPeriod}}),
-        client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'status'}}),
+        (async()=>{const status=await client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'status'}});if(status.error||status.data?.status!=='authorized')return status;try{const report=await client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'metrics',period:adPeriod}});return !report.error&&report.data?.status==='connected'?report:status;}catch{return status;}})(),
         checkGoogle('youtube'),checkGoogle('googleAds'),checkSnap()
       ]);
       tiktokState=tiktok.status==='fulfilled'&&!tiktok.value?.error?tiktok.value?.data:null;
       const value=insights.status==='fulfilled'?insights.value:null;
       if(!value||value.error||!value.data?.instagram||!value.data?.facebook)throw new Error('Platform insights unavailable');
-      results=value.data;
-      for(const key of ['instagram','facebook','metaAds','snapchat']){
+      results={...value.data,tiktok:tiktokState};
+      for(const key of ['instagram','facebook','metaAds','snapchat','tiktok']){
         const p=results[key];
         if(p?.status==='connected'&&Number.isFinite(Date.parse(p.updatedAt)))lastSuccess.set(key,p.updatedAt);
       }

@@ -8,9 +8,26 @@ export function segmentHosts(response){
  }catch{return {segmentHostStatus:'invalid'};}
 }
 
+const DAY=86400000;
+const dateString=n=>new Date(n).toISOString().slice(0,10);
+const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&dateString(Date.parse(v))===v;
+const daysBetween=(from,to)=>Math.round((Date.parse(to)-Date.parse(from))/DAY)+1;
+export function validateReportRange(value,now=new Date()){
+ if(!value||typeof value!=='object'||Array.isArray(value)||!validDate(value.from)||!validDate(value.to))throw Error('range');
+ const {from,to}=value,days=daysBetween(from,to),today=dateString(+now+3*3600000);
+ if(days<1||days>366||to>=today||from<'2024-01-01')throw Error('range');
+ return {from,to};
+}
+const safeSum=(a,b)=>{const n=a+b;if(!Number.isSafeInteger(n)||n<0)throw Error('count');return n;};
+const coverage=(range,reportedDays,firstDate,lastDate)=>{const expectedDays=daysBetween(range.from,range.to);return {range,reportedDays,expectedDays,firstDate,lastDate,coverage:reportedDays===expectedDays&&firstDate===range.from&&lastDate===range.to?'complete':'partial'};};
+async function boundedMap(items,limit,run,deadline=Date.now()+45000){
+ const out=new Array(items.length);let next=0;
+ await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{while(next<items.length&&Date.now()<deadline){const i=next++;out[i]=await run(items[i]);}}));
+ return out;
+}
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(id);
 const empty=(status,extra={})=>({status,firstTimeDownloads:null,redownloads:null,...extra});
-export async function appleReadiness(read,appId,fetcher=fetch){
+export async function appleReadiness(read,appId,fetcher=fetch,range=null){
  const list=async path=>{const r=await read(path);if(r.status!==200||!Array.isArray(r.body?.data))return {error:empty('provider_error',{httpStatus:r.status})};if(r.body.links?.next)return {error:empty('incomplete_response')};return {rows:r.body.data};};
  let q=await list('/v1/apps/'+appId+'/analyticsReportRequests');if(q.error)return q.error;
  const active=q.rows.filter(x=>x.attributes?.accessType==='ONGOING'&&x.attributes?.stoppedDueToInactivity===false&&validId(x.id));
@@ -21,9 +38,35 @@ export async function appleReadiness(read,appId,fetcher=fetch){
  q=await list('/v1/analyticsReports/'+reports[0].id+'/instances?filter[granularity]=DAILY&limit=200');if(q.error)return q.error;
  const daily=q.rows.filter(x=>validId(x.id)&&x.attributes?.granularity==='DAILY'&&/^\d{4}-\d{2}-\d{2}$/.test(x.attributes?.processingDate??'')).sort((a,b)=>b.attributes.processingDate.localeCompare(a.attributes.processingDate));
  if(!daily.length)return empty('awaiting_daily_instance');
+ if(range)return await appleRangeCounts(read,daily,appId,fetcher,range);
  const latest=daily[0],base={latestProcessingDate:latest.attributes.processingDate,instanceCount:daily.length};
  if(daily.filter(x=>x.attributes.processingDate===base.latestProcessingDate).length!==1)return empty('report_available',{...base,segmentHostStatus:'ambiguous_instance'});
  try{const seg=await read('/v1/analyticsReportInstances/'+latest.id+'/segments?limit=200');const result=await readAppleCounts({instances:daily,appId,segments:seg,fetcher});if(result.status==='segment_host_unverified'){const observed=segmentHosts(seg);console.info('PAWAPP_APPLE_HOST_REVIEW '+JSON.stringify({hosts:(observed.segmentHosts??[]).slice(0,10)}));}return {...base,...result};}catch{return empty('report_available',{...base,segmentHostStatus:'unavailable'});}
+}
+// Standard Apple download reports expose finalized daily partitions at processingDate +0,
+// with the actual event date two days earlier. Never add repeated processing instances.
+export async function appleRangeCounts(read,instances,appId,fetcher,range){
+ const groups=new Map();
+ for(const item of instances){
+  if(item.attributes?.granularity!=='DAILY'||!validId(item.id)||!validDate(item.attributes.processingDate))continue;
+  const day=dateString(Date.parse(item.attributes.processingDate)-2*DAY);
+  if(day<range.from||day>range.to)continue;
+  const group=groups.get(day)||[];group.push(item);groups.set(day,group);
+ }
+ const candidates=[...groups.entries()].filter(([,items])=>items.length===1).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,35);
+ const results=await boundedMap(candidates,3,async([day,items])=>{
+  try{
+   const seg=await read('/v1/analyticsReportInstances/'+items[0].id+'/segments?limit=200');
+   const result=await readAppleCounts({instances:items,appId,segments:seg,fetcher});
+   return result.status==='counts_available'&&result.reportDate===day?result:null;
+  }catch{return null;}
+ });
+ const good=results.filter(Boolean).sort((a,b)=>a.reportDate.localeCompare(b.reportDate));
+ const meta=coverage(range,good.length,good[0]?.reportDate??null,good.at(-1)?.reportDate??null);
+ if(!good.length)return empty('no_complete_partition',meta);
+ let first=0,redownloads=0;
+ for(const v of good){first=safeSum(first,v.firstTimeDownloads);redownloads=safeSum(redownloads,v.redownloads);}
+ return {status:'counts_available',firstTimeDownloads:first,redownloads,totalDownloads:safeSum(first,redownloads),reportDate:meta.lastDate,...meta};
 }
 export const metrics=['activeUsers','newUsers','sessions','engagedSessions','eventCount'];
 export const streams={ios:'12354474373',android:'12354398966'};
@@ -46,26 +89,26 @@ async function jwt(key,header,claims,algorithm){const m=enc(header)+'.'+enc(clai
 export function createHandler(env,fetcher=fetch){
  const request=async(url,init={})=>{const r=await fetcher(url,{...init,redirect:'error',signal:AbortSignal.timeout(10000)});return {status:r.status,body:await r.json().catch(()=>null)};};
  const unavailable=status=>({status});
- async function apple(){let stage='configuration';try{
+ async function apple(range){let stage='configuration';try{
   const pem=env('PAWAPP_LIVE_APPLE_PRIVATE_KEY'),kid=env('PAWAPP_LIVE_APPLE_KEY_ID'),iss=env('PAWAPP_LIVE_APPLE_ISSUER_ID');if(!pem||!kid||!iss)return {status:'configuration_required',stage};stage='private_key_import';
   const key=await crypto.subtle.importKey('pkcs8',der(pem),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
   const read=async path=>{stage=path.startsWith('/v1/apps?')?'app_identity':path.startsWith('/v1/apps/')?'report_requests':path.startsWith('/v1/analyticsReportRequests/')?'report_catalog':path.startsWith('/v1/analyticsReports/')?'report_instances':path.startsWith('/v1/analyticsReportInstances/')?'report_segments':'report_unknown';const now=Math.floor(Date.now()/1000);const token=await jwt(key,{alg:'ES256',kid,typ:'JWT'},{iss,iat:now,exp:now+300,aud:'appstoreconnect-v1',scope:['GET '+decodeURI(path)]},{name:'ECDSA',hash:'SHA-256'});return request('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});};
-  const app=await read('/v1/apps?filter[bundleId]=com.paw.customer');if(app.status!==200)return {status:'provider_error',httpStatus:app.status,stage};const matches=app.body?.data?.filter(x=>x.id==='6474899820'&&x.attributes?.bundleId==='com.paw.customer');if(matches?.length!==1||app.body?.links?.next)return {status:'app_identity_mismatch',stage};const result=await appleReadiness(read,'6474899820',fetcher);return {...result,stage};
+  const app=await read('/v1/apps?filter[bundleId]=com.paw.customer');if(app.status!==200)return {status:'provider_error',httpStatus:app.status,stage};const matches=app.body?.data?.filter(x=>x.id==='6474899820'&&x.attributes?.bundleId==='com.paw.customer');if(matches?.length!==1||app.body?.links?.next)return {status:'app_identity_mismatch',stage};const result=await appleReadiness(read,'6474899820',fetcher,range);return {...result,stage};
  }catch{return {status:'unavailable',stage}}}
- async function ga(){try{
+ async function ga(selected){try{
   const value=env('PAWAPP_LIVE_GOOGLE_ANALYTICS_SERVICE_ACCOUNT_JSON');if(!value)return unavailable('configuration_required');const cfg=JSON.parse(value);if(cfg.type!=='service_account'||cfg.project_id!=='pawapp-kw'||cfg.client_email!=='pawapp-crm-analytics@pawapp-kw.iam.gserviceaccount.com'||typeof cfg.private_key!=='string')return unavailable('configuration_mismatch');
   const alg={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},key=await crypto.subtle.importKey('pkcs8',der(cfg.private_key),alg,false,['sign']);const now=Math.floor(Date.now()/1000);
   const assertion=await jwt(key,{alg:'RS256',typ:'JWT'},{iss:cfg.client_email,scope:'https://www.googleapis.com/auth/analytics.readonly',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+300},alg);
   const tok=await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});if(tok.status!==200||typeof tok.body?.access_token!=='string')return {status:'token_error',httpStatus:tok.status};
-  const range={startDate:'28daysAgo',endDate:'yesterday'};const r=await request('https://analyticsdata.googleapis.com/v1beta/properties/510440859:runReport',{method:'POST',headers:{Authorization:'Bearer '+tok.body.access_token,'Content-Type':'application/json'},body:JSON.stringify({dateRanges:[range],dimensions:[{name:'streamId'}],metrics:metrics.map(name=>({name})),dimensionFilter:{filter:{fieldName:'streamId',inListFilter:{values:Object.values(streams)}}},limit:10})});if(r.status!==200)return {status:'provider_error',httpStatus:r.status};
-  return {status:'report_available',range:'last_28_complete_days',timeZone:r.body?.metadata?.timeZone??null,...gaRows(r.body)};
+  const range=selected?{startDate:selected.from,endDate:selected.to}:{startDate:'28daysAgo',endDate:'yesterday'};const r=await request('https://analyticsdata.googleapis.com/v1beta/properties/510440859:runReport',{method:'POST',headers:{Authorization:'Bearer '+tok.body.access_token,'Content-Type':'application/json'},body:JSON.stringify({dateRanges:[range],dimensions:[{name:'streamId'}],metrics:metrics.map(name=>({name})),dimensionFilter:{filter:{fieldName:'streamId',inListFilter:{values:Object.values(streams)}}},limit:10})});if(r.status!==200)return {status:'provider_error',httpStatus:r.status};
+  return {status:'report_available',range:selected||'last_28_complete_days',timeZone:r.body?.metadata?.timeZone??null,...gaRows(r.body)};
  }catch{return unavailable('unavailable')}}
- async function play(){try{
+ async function play(range){try{
  const value=env('PAWAPP_LIVE_GOOGLE_ANALYTICS_SERVICE_ACCOUNT_JSON');if(!value)return unavailable('configuration_required');const cfg=JSON.parse(value);if(cfg.type!=='service_account'||cfg.project_id!=='pawapp-kw'||cfg.client_email!=='pawapp-crm-analytics@pawapp-kw.iam.gserviceaccount.com'||typeof cfg.private_key!=='string')return unavailable('configuration_mismatch');
  const alg={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},key=await crypto.subtle.importKey('pkcs8',der(cfg.private_key),alg,false,['sign']);const now=Math.floor(Date.now()/1000);
  const assertion=await jwt(key,{alg:'RS256',typ:'JWT'},{iss:cfg.client_email,scope:'https://www.googleapis.com/auth/devstorage.read_only',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+300},alg);
  const tok=await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});if(tok.status!==200||typeof tok.body?.access_token!=='string')return {status:'token_error',httpStatus:tok.status};
- return await readPlayReports(fetcher,tok.body.access_token);
+ return await readPlayReports(fetcher,tok.body.access_token,new Date(),range);
  }catch{return unavailable('unavailable')}}
  return async req=>{
   if(env('SUPABASE_URL')!==project||!env('SUPABASE_ANON_KEY'))return reply({ok:false,status:'environment_error'},503);
@@ -73,13 +116,14 @@ export function createHandler(env,fetcher=fetch){
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply({ok:false,status:'method'},405);
   const auth=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)||auth.length>8192)return reply({ok:false,status:'unauthorized'},401);
   try{const access=await request(project+'/rest/v1/rpc/can_test_manage_marketing',{method:'POST',headers:{Authorization:auth,apikey:env('SUPABASE_ANON_KEY'),'Content-Type':'application/json'},body:'{}'});if(access.status!==200||access.body!==true)return reply({ok:false,status:'forbidden'},403);}catch{return reply({ok:false,status:'authorization_unavailable'},503)}
-  const [a,g,playResult]=await Promise.all([apple(),ga(),play()]);console.info('PAWAPP_APP_ANALYTICS_STATUS '+JSON.stringify({appleStatus:a.status,appleStage:a.stage??null,appleHttp:Number.isInteger(a.httpStatus)?a.httpStatus:null,segmentHostStatus:a.segmentHostStatus??null,appleReportDate:a.reportDate??null,gaStatus:g.status,gaHttp:Number.isInteger(g.httpStatus)?g.httpStatus:null,playStatus:playResult.status,playHttp:playResult.httpStatus??null,playReports:Object.fromEntries(Object.entries(playResult.reports??{}).map(([k,v])=>[k,{status:v.status,httpStatus:v.httpStatus??null,reportedDays:v.reportedDays??null,reason:v.reason??null}]))}));return reply({ok:true,checkedAt:new Date().toISOString(),apple:a,ga:g,android:playResult});
+  let range=null;try{const raw=await req.text();if(raw.length>4096)throw Error('body');const body=raw?JSON.parse(raw):{};if(!body||typeof body!=='object'||Array.isArray(body))throw Error('body');if(Object.hasOwn(body,'range'))range=validateReportRange(body.range);}catch{return reply({ok:false,status:'invalid_range'},400);}
+  const [a,g,playResult]=await Promise.all([apple(range),ga(range),play(range)]);console.info('PAWAPP_APP_ANALYTICS_STATUS '+JSON.stringify({appleStatus:a.status,appleStage:a.stage??null,appleHttp:Number.isInteger(a.httpStatus)?a.httpStatus:null,segmentHostStatus:a.segmentHostStatus??null,appleReportDate:a.reportDate??null,gaStatus:g.status,gaHttp:Number.isInteger(g.httpStatus)?g.httpStatus:null,playStatus:playResult.status,playHttp:playResult.httpStatus??null,playReports:Object.fromEntries(Object.entries(playResult.reports??{}).map(([k,v])=>[k,{status:v.status,httpStatus:v.httpStatus??null,reportedDays:v.reportedDays??null,reason:v.reason??null}]))}));return reply({ok:true,checkedAt:new Date().toISOString(),...(range?{range}:{}),apple:a,ga:g,android:playResult});
  };
 }
 
 if(import.meta.main)Deno.serve(createHandler(name=>Deno.env.get(name)));
 
-export function parsePlay(bytes, month, kind) {
+export function parsePlay(bytes, month, kind, range=null) {
  const pkg='com.paw.customer';
  const fields=kind==='installs'?['Daily Device Installs','Daily User Installs','Daily Device Uninstalls']:['Store listing visitors','Store listing acquisitions'];
  const enc=bytes[0]===255&&bytes[1]===254?'utf-16le':bytes[0]===254&&bytes[1]===255?'utf-16be':'utf-8';
@@ -90,14 +134,14 @@ export function parsePlay(bytes, month, kind) {
  const h=(rows.shift()||[]).map(x=>x.trim().toLowerCase()).map(x=>kind==='installs'&&x==='daily device uninstallations'?'daily device uninstalls':x);if(new Set(h).size!==h.length)throw Error('header');
  const ci=h.indexOf('country')>=0?h.indexOf('country'):h.indexOf('country/region');const ix=[h.indexOf('date'),h.indexOf('package name'),ci,...fields.map(x=>h.indexOf(x.toLowerCase()))];if(ix.some(i=>i<0))throw Error('schema');
  const dates=new Set(),seen=new Set(),sums=fields.map(()=>0);
- for(const row of rows){if(row.length===1&&!row[0])continue;const day=row[ix[0]],country=row[ix[2]];if(row.length!==h.length||row[ix[1]]!==pkg||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!day.startsWith(month+'-')||!/^([A-Z]{2}|Other|Unknown)$/.test(country))throw Error('identity');const dt=new Date(day+'T00:00:00Z');if(!Number.isFinite(+dt)||dt.toISOString().slice(0,10)!==day)throw Error('date');const k=day+'|'+country;if(seen.has(k))throw Error('duplicate');seen.add(k);dates.add(day);for(let i=0;i<fields.length;i++){const v=row[ix[i+3]];if(!/^\d+$/.test(v)||!Number.isSafeInteger(+v)||!Number.isSafeInteger(sums[i]+ +v))throw Error('count');sums[i]+= +v;}}
- if(!seen.size)return {status:'empty_report'};
+ for(const row of rows){if(row.length===1&&!row[0])continue;const day=row[ix[0]],country=row[ix[2]];if(row.length!==h.length||row[ix[1]]!==pkg||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!day.startsWith(month+'-')||!/^([A-Z]{2}|Other|Unknown)$/.test(country))throw Error('identity');const dt=new Date(day+'T00:00:00Z');if(!Number.isFinite(+dt)||dt.toISOString().slice(0,10)!==day)throw Error('date');const k=day+'|'+country;if(seen.has(k))throw Error('duplicate');seen.add(k);if(range&&(day<range.from||day>range.to))continue;dates.add(day);for(let i=0;i<fields.length;i++){const v=row[ix[i+3]];if(!/^\d+$/.test(v)||!Number.isSafeInteger(+v)||!Number.isSafeInteger(sums[i]+ +v))throw Error('count');sums[i]+= +v;}}
+ if(!dates.size)return {status:'empty_report'};
  const days=[...dates].sort();return {status:'report_available',reportedDays:days.length,firstDate:days[0],lastDate:days.at(-1),counts:Object.fromEntries(fields.map((x,i)=>[x,sums[i]]))};
 }
-export async function readPlayReports(fetcher,token,now=new Date()){
- const stable=new Date(+now-7*86400000),month=new Date(Date.UTC(stable.getUTCFullYear(),stable.getUTCMonth()-1,1)).toISOString().slice(0,7),stamp=month.replace('-','');
+async function readPlayMonth(fetcher,token,month,range=null){
+ const stamp=month.replace('-','');
  const base='https://storage.googleapis.com/storage/v1/b/pubsite_prod_7232787506024953012/o/';
- const specs=[['installs','country'],['store_performance','country'],['crashes','app_version'],['ratings','country']];
+ const specs=range?[['installs','country'],['store_performance','country']]:[['installs','country'],['store_performance','country'],['crashes','app_version'],['ratings','country']];
  const pairs=await Promise.all(specs.map(async([kind,dim])=>{let stage='metadata_request_failed';try{
  const name='stats/'+kind+'/'+kind+'_com.paw.customer_'+stamp+'_'+dim+'.csv',url=base+encodeURIComponent(name),init={headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(10000)};
  const meta=await fetcher(url+'?fields=name,size,generation,contentEncoding',init);if(meta.status!==200)return [kind,await storageError(meta)];stage='metadata_decode_failed';const m=await meta.json();if(m.name!==name||!/^\d+$/.test(m.size)||!/^\d+$/.test(m.generation)||+m.size<1||+m.size>8388608)return [kind,{status:'invalid_metadata'}];
@@ -122,7 +166,32 @@ export async function readPlayReports(fetcher,token,now=new Date()){
      if(storedEncoding?.toLowerCase()!=='gzip'||storedSize===null||Number(storedSize)!==Number(m.size))throw Error('unverified transcoding');
    }
  }else if(size!==Number(m.size)||gzip||(encoding&&encoding!=='identity'))throw Error('size');
- stage='csv_parse_failed';return [kind,parsePlay(reportBytes,month,kind)];
+ stage='csv_parse_failed';return [kind,parsePlay(reportBytes,month,kind,range)];
  }catch(e){const allowed=new Set(['csv','header','schema','identity','date','duplicate','count']);const reason=stage==='csv_parse_failed'&&allowed.has(e?.message)?'csv_'+e.message:stage;return [kind,{status:'unavailable',reason}];}}));
  const reports=Object.fromEntries(pairs),n=['installs','store_performance'].filter(k=>reports[k].status==='report_available').length;return {status:n===2?'report_available':n?'partial_report':'provider_error',month,reports};
+}
+
+export async function readPlayReports(fetcher,token,now=new Date(),range=null){
+ if(!range){
+  const stable=new Date(+now-7*DAY),month=dateString(Date.UTC(stable.getUTCFullYear(),stable.getUTCMonth()-1,1)).slice(0,7);
+  return readPlayMonth(fetcher,token,month);
+ }
+ const months=[];
+ let cursor=new Date(range.from+'T00:00:00Z');cursor.setUTCDate(1);
+ while(cursor.toISOString().slice(0,7)<=range.to.slice(0,7)&&months.length<13){
+  months.push(cursor.toISOString().slice(0,7));cursor.setUTCMonth(cursor.getUTCMonth()+1);
+ }
+ const results=await boundedMap(months,3,month=>readPlayMonth(fetcher,token,month,range));
+ const reports={};
+ for(const kind of ['installs','store_performance']){
+  const all=results.filter(Boolean).map(r=>r.reports[kind]).filter(Boolean);
+  const good=all.filter(r=>r.status==='report_available');
+  if(!good.length){reports[kind]={...(all.find(r=>r.status!=='empty_report')??{status:'empty_report'}),...coverage(range,0,null,null)};continue;}
+  const totals={};let reportedDays=0;
+  const sorted=good.sort((a,b)=>a.firstDate.localeCompare(b.firstDate));
+  for(const r of sorted){reportedDays+=r.reportedDays;for(const [name,value] of Object.entries(r.counts))totals[name]=safeSum(totals[name]??0,value);}
+  reports[kind]={status:'report_available',counts:totals,...coverage(range,reportedDays,sorted[0].firstDate,sorted.at(-1).lastDate)};
+ }
+ const n=Object.values(reports).filter(r=>r.status==='report_available').length;
+ return {status:n===2?'report_available':n?'partial_report':'provider_error',range,reports};
 }

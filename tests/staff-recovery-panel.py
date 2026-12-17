@@ -16,7 +16,12 @@ with sync_playwright() as p:
         page.set_content(shell)
         page.evaluate("(lang)=>{document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr'}",lang)
         page.evaluate("""() => {
-          window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({})}})};
+          window.sentKinds=[];
+          window.supabase={createClient:()=>({auth:{
+           getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({}),
+           resend:async x=>{if(x.type!=='signup'||x.email!=='staff@example.invalid')throw Error('unexpected activation');sentKinds.push('activation');return {data:{},error:null}},
+           resetPasswordForEmail:async x=>{if(x!=='staff@example.invalid')throw Error('unexpected recovery');sentKinds.push('recovery');return {data:{},error:null}}
+          }})};
         }""")
         page.add_script_tag(path=str(root/'live/staff-account-setup.js'))
         page.add_script_tag(path=str(root/'live/auth.js'))
@@ -28,6 +33,21 @@ with sync_playwright() as p:
         expect(page.locator('#authPrimaryBtn')).to_be_visible()
         expect(page.locator('#pawStaffSetup')).to_have_count(0)
         expect(page.locator('#authEmail')).to_have_value('staff@example.invalid')
+        page.locator('#pawResendActivation').click()
+        panel=page.locator('#pawStaffSetup')
+        expect(panel).to_be_visible()
+        panel.get_by_role('button',name='إرسال إيميل التفعيل' if lang=='ar' else 'Send activation email',exact=True).click()
+        expect(panel.get_by_role('status')).to_contain_text('تم طلب إرسال الإيميل' if lang=='ar' else 'Email requested')
+        assert page.evaluate("sentKinds")==['activation']
+        panel.get_by_role('button',name='رجوع إلى تسجيل الدخول' if lang=='ar' else 'Back to sign in').click()
+        page.locator('#pawResetPassword').click()
+        expect(panel).to_be_visible()
+        panel.get_by_role('button',name='إرسال إيميل استعادة الباسورد' if lang=='ar' else 'Send password reset email',exact=True).click()
+        expect(panel.get_by_role('status')).to_contain_text('تم طلب إرسال الإيميل' if lang=='ar' else 'Email requested')
+        assert page.evaluate("sentKinds")==['activation','recovery']
+        panel.get_by_role('button',name='رجوع إلى تسجيل الدخول' if lang=='ar' else 'Back to sign in').click()
+        expect(page.locator('#authPrimaryBtn')).to_be_visible()
+        assert page.evaluate("!window.PAWAPP_AUTH")
         assert not errors,errors
         print('PASS recovery panel open and return:',lang,width)
         page.close()

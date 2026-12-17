@@ -138,16 +138,16 @@ test('Play never substitutes click counts for acquisitions',()=>{
  const r=parsePlay(bytes(csv),'2026-11','store_performance');
  assert.equal(r.counts['Store listing visitors'],10);assert.equal(r.counts['Store listing acquisitions'],undefined);
 });
-test('Apple historical report reads complete calendar-month partitions but excludes out-of-range or not-finalized months',async()=>{
- const rows='Date\tApp Apple Identifier\tDownload Type\tCounts\n2026-10-01\t6474899820\tFirst-time download\t30\n2026-11-01\t6474899820\tFirst-time download\t20\n2026-11-01\t6474899820\tRedownload\t3\n2026-12-01\t6474899820\tFirst-time download\t7\n';
+test('Apple historical standard report reads finalized daily partitions only',async()=>{
+ const rows='Date\tApp Apple Identifier\tDownload Type\tCounts\n2026-10-01\t6474899820\tFirst-time download\t30\n2026-11-01\t6474899820\tFirst-time download\t20\n2026-11-01\t6474899820\tRedownload\t3\n2026-12-05\t6474899820\tFirst-time download\t7\n';
  const zip=gzipSync(rows),seg={status:200,body:{data:[{id:'fixture-segment',attributes:{url:'https://fixture.invalid/report.gz',sizeInBytes:zip.length,checksum:createHash('md5').update(zip).digest('hex')}}]}};
- const r=await appleReader.readAppleCounts({instances:[{id:'fixture-instance',attributes:{granularity:'MONTHLY',processingDate:'2026-12-06'}}],appId:'6474899820',segments:seg,fetcher:async()=>new Response(zip),approvedHosts:['fixture.invalid'],partitionRange:{from:'2026-11-01',to:'2026-12-16'},granularity:'MONTHLY'});
- assert.equal(r.status,'counts_available');assert.equal(r.partitions.length,1);assert.equal(r.partitions[0].from,'2026-11-01');assert.equal(r.partitions[0].to,'2026-11-30');assert.equal(r.partitions[0].totalDownloads,23);
+ const r=await appleReader.readAppleCounts({instances:[{id:'fixture-instance',attributes:{granularity:'DAILY',processingDate:'2026-12-06'}}],appId:'6474899820',segments:seg,fetcher:async()=>new Response(zip),approvedHosts:['fixture.invalid'],partitionRange:{from:'2026-11-01',to:'2026-12-16'}});
+ assert.equal(r.status,'counts_available');assert.equal(r.partitions.length,1);assert.equal(r.partitions[0].from,'2026-11-01');assert.equal(r.partitions[0].totalDownloads,23);
 });
-test('Apple aggregate chooses latest complete partition and never double counts monthly and overlapping daily data',()=>{
- const p=(from,to,processingDate,firstTimeDownloads)=>({from,to,processingDate,firstTimeDownloads,redownloads:0,totalDownloads:firstTimeDownloads});
- const r=analytics.summarizeApplePartitions([p('2026-11-01','2026-11-30','2026-12-05',20),p('2026-11-01','2026-11-30','2026-12-07',24),p('2026-11-15','2026-11-15','2026-11-17',10),p('2026-12-01','2026-12-01','2026-12-03',3)],{from:'2026-11-01',to:'2026-12-02'});
- assert.equal(r.totalDownloads,27);assert.equal(r.reportedDays,31);assert.equal(r.expectedDays,32);assert.equal(r.coverage,'partial');
+test('Apple aggregate uses latest complete daily revision and never double counts',()=>{
+ const p=(day,processingDate,firstTimeDownloads)=>({from:day,to:day,processingDate,firstTimeDownloads,redownloads:0,totalDownloads:firstTimeDownloads});
+ const r=analytics.summarizeApplePartitions([p('2026-11-01','2026-11-03',20),p('2026-11-01','2026-12-07',24),p('2026-11-15','2026-11-17',10),p('2026-12-01','2026-12-03',3)],{from:'2026-11-01',to:'2026-12-02'});
+ assert.equal(r.totalDownloads,37);assert.equal(r.reportedDays,3);assert.equal(r.expectedDays,32);assert.equal(r.coverage,'partial');
 });
 test('Apple history request uses one fixed app identity and never requests a duplicate',async()=>{
  let writes=0;

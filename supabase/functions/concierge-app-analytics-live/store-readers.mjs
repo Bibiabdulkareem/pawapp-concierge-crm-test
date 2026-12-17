@@ -19,10 +19,11 @@ export function validateSegmentUrl(value,approved=[]){
  return u;
 }
 async function readBounded(res,max){if(!res.body)throw Error('body');const r=res.body.getReader(),parts=[];let n=0;try{while(true){const x=await r.read();if(x.done)break;n+=x.value.byteLength;if(n>max){await r.cancel();throw Error('size');}parts.push(Buffer.from(x.value));}}finally{r.releaseLock();}return Buffer.concat(parts,n);}
-export async function readAppleCounts({instances,appId,segments,fetcher=fetch,approvedHosts=[]}){
+export async function readAppleCounts({instances,appId,segments,fetcher=fetch,approvedHosts=[],partitionRange=null}){
  const empty=(status,extra={})=>({status,firstTimeDownloads:null,redownloads:null,totalDownloads:null,reportDate:null,...extra});
  try{
   if(!Array.isArray(instances)||!validId(appId))throw Error('instances');
+  if(partitionRange&&(!validDay(partitionRange.from)||!validDay(partitionRange.to)||partitionRange.from>partitionRange.to))throw Error('range');
   const daily=instances.filter(x=>x.attributes?.granularity==='DAILY');if(daily.some(x=>!validId(x.id)||!validDay(x.attributes.processingDate)))throw Error('instance');
   daily.sort((a,b)=>b.attributes.processingDate.localeCompare(a.attributes.processingDate));if(!daily.length)return empty('awaiting_daily_instance');
   const latest=daily[0],processingDate=latest.attributes.processingDate;if(daily.filter(x=>x.attributes.processingDate===processingDate).length!==1)return empty('ambiguous_report');
@@ -31,14 +32,20 @@ export async function readAppleCounts({instances,appId,segments,fetcher=fetch,ap
   if(list.body.meta?.paging?.total!=null&&list.body.meta.paging.total!==list.body.data.length)return empty('incomplete_response');
   const seen=new Set(),rowKeys=new Set(),parts=[];let totalBytes=0;
   for(const s of list.body.data){const m=s.attributes;if(!validId(s.id)||seen.has(s.id)||!m||!Number.isSafeInteger(m.sizeInBytes)||m.sizeInBytes<1||m.sizeInBytes>MAX||!/^([a-f0-9]{32})$/i.test(m.checksum??''))throw Error('metadata');seen.add(s.id);totalBytes=add(totalBytes,m.sizeInBytes);if(totalBytes>MAX*2)throw Error('size');let u;try{u=validateSegmentUrl(m.url,approvedHosts);}catch{return empty('segment_host_unverified',{segmentHostStatus:'not_approved'});}parts.push({m,u});}
-  let first=0,redownload=0,rows=0,other=0;const clock=Date.now();
+  let first=0,redownload=0,rows=0;const partitions=new Map(),clock=Date.now();
   for(const {m,u} of parts){if(Date.now()-clock>18000)throw Error('deadline');const res=await fetcher(u.href,{method:'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});if(res.status!==200||res.redirected) return empty('segment_download_failed',{httpStatus:res.status});
    const bytes=await readBounded(res,m.sizeInBytes);if(bytes.length!==m.sizeInBytes||createHash('md5').update(bytes).digest('hex')!==m.checksum.toLowerCase())throw Error('checksum');
    const data=new TextDecoder('utf-8',{fatal:true}).decode(gunzipSync(bytes,{maxOutputLength:MAX*4})).replace(/^\uFEFF/,'');const lines=data.split(/\r?\n/),h=lines.shift().split('\t').map(x=>x.trim().toLowerCase()),ix=['date','app apple identifier','download type','counts'].map(k=>h.indexOf(k));if(new Set(h).size!==h.length||ix.some(i=>i<0))throw Error('schema');const dims=h.map((k,i)=>[k,i]).filter(([k])=>k!=='counts').sort((a,b)=>a[0].localeCompare(b[0]));
-   for(const line of lines){if(!line)continue;const r=line.split('\t');if(r.length!==h.length||!validDay(r[ix[0]])||r[ix[1]]!==appId||!/^\d+$/.test(r[ix[3]])||!Number.isSafeInteger(+r[ix[3]]))throw Error('row');if(r[ix[0]]!==date)continue;const key=JSON.stringify(dims.map(([k,i])=>[k,r[i].trim().toLowerCase()]));if(rowKeys.has(key))throw Error('duplicate row');rowKeys.add(key);const v=+r[ix[3]],kind=r[ix[2]].trim().toLowerCase().replace(/[\u2010-\u2015]/g,'-');if(kind==='first-time download')first=add(first,v);else if(kind==='redownload')redownload=add(redownload,v);else if(['manual update','auto-update','restore'].includes(kind))other=add(other,v);else throw Error('download type');rows++;}
+   for(const line of lines){if(!line)continue;const r=line.split('\t');if(r.length!==h.length||!validDay(r[ix[0]])||r[ix[1]]!==appId||!/^\d+$/.test(r[ix[3]])||!Number.isSafeInteger(+r[ix[3]]))throw Error('row');const day=r[ix[0]];
+    if(partitionRange?(day<partitionRange.from||day>partitionRange.to||day>date):day!==date)continue;
+    const key=JSON.stringify(dims.map(([k,i])=>[k,r[i].trim().toLowerCase()]));if(rowKeys.has(key))throw Error('duplicate row');rowKeys.add(key);
+    let p=partitions.get(day);if(!p){p={from:day,to:day,processingDate,firstTimeDownloads:0,redownloads:0,totalDownloads:0};partitions.set(day,p);}
+    const v=+r[ix[3]],kind=r[ix[2]].trim().toLowerCase().replace(/[\u2010-\u2015]/g,'-');
+    if(kind==='first-time download'){first=add(first,v);p.firstTimeDownloads=add(p.firstTimeDownloads,v);}else if(kind==='redownload'){redownload=add(redownload,v);p.redownloads=add(p.redownloads,v);}else if(!['manual update','auto-update','restore'].includes(kind))throw Error('download type');
+    p.totalDownloads=add(p.firstTimeDownloads,p.redownloads);rows++;}
   }
   if(!rows)return empty('no_complete_partition',{reportDate:date,latestProcessingDate:processingDate});
-  return {status:'counts_available',firstTimeDownloads:first,redownloads:redownload,totalDownloads:add(first,redownload),reportDate:date,latestProcessingDate:processingDate,segmentHostStatus:'validated',segmentCount:parts.length};
+  return {status:'counts_available',firstTimeDownloads:first,redownloads:redownload,totalDownloads:add(first,redownload),reportDate:date,latestProcessingDate:processingDate,segmentHostStatus:'validated',segmentCount:parts.length,...(partitionRange?{partitions:[...partitions.values()].sort((a,b)=>a.from.localeCompare(b.from))}:{})};
  }catch{return empty('report_validation_failed');}
 }
 // Read only a limited error body, return fixed diagnostic codes, never messages or credentials.

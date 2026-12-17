@@ -42,26 +42,47 @@ async function reportRequest(fetcher,url,accessToken,body,extraHeaders={}){
  return data;
 }
 function numeric(v){if(v===null||v===''||v===undefined||!Number.isFinite(Number(v))||Number(v)<0)throw Error('Invalid metric');return Number(v);}
-export async function readGoogleAds({customerId,accessToken,loginCustomerId,from,to,fetcher=fetch}){
- validateDates(from,to);
+export async function readGoogleAds({customerId,accessToken,loginCustomerId,from,to,period=null,includeCampaigns=false,fetcher=fetch}){
+ if(period!=='maximum')validateDates(from,to);
+ else if(from!=null||to!=null)throw Error('Ambiguous lifetime dates');
  if(typeof customerId!=='string'||!/^\d{10}$/.test(customerId))throw Error('Invalid customer ID');
  if(loginCustomerId&&!/^\d{10}$/.test(loginCustomerId))throw Error('Invalid manager customer ID');
  const url='https://googleads.googleapis.com/v26/customers/'+customerId+'/googleAds:search';
  const extraHeaders=loginCustomerId?{'login-customer-id':loginCustomerId}:{};
- const search=query=>reportRequest(fetcher,url,accessToken,{query},extraHeaders);
+ const search=(query,pageToken)=>reportRequest(fetcher,url,accessToken,{query,...(pageToken?{pageToken}:{})},extraHeaders);
  const identity=await search('SELECT customer.id, customer.currency_code, customer.test_account FROM customer');
  const c=identity.results?.[0]?.customer;
  if(identity.results?.length!==1||String(c?.id)!==customerId)throw Error('Customer identity mismatch');
  if(c.testAccount!==false&&c.testAccount!==undefined)throw Error('Production account required');
  if(!/^[A-Z]{3}$/.test(c.currencyCode||''))throw Error('Invalid currency');
- const data=await search("SELECT metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM customer WHERE segments.date BETWEEN '"+from+"' AND '"+to+"'");
+ const where=period==='maximum'?'':" WHERE segments.date BETWEEN '"+from+"' AND '"+to+"'";
+ const data=await search('SELECT metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM customer'+where);
  if(data.nextPageToken)throw Error('Unexpected paginated total');
  if(data.results!==undefined&&!Array.isArray(data.results))throw Error('Invalid report rows');
  const rows=data.results||[];
  if(rows.length>1)throw Error('Unexpected total rows');
  const m=rows[0]?.metrics;
  if(rows.length&&!m)throw Error('Missing metrics');
- return {currency:c.currencyCode,spend:m?numeric(m.costMicros??0)/1000000:0,impressions:m?numeric(m.impressions??0):0,clicks:m?numeric(m.clicks??0):0,providerConversions:m?numeric(m.conversions??0):0,from,to,empty:!rows.length};
+ const result={currency:c.currencyCode,spend:m?numeric(m.costMicros??0)/1000000:0,impressions:m?numeric(m.impressions??0):0,clicks:m?numeric(m.clicks??0):0,providerConversions:m?numeric(m.conversions??0):0,from,to,empty:!rows.length,...(period?{period}:{})};
+ if(includeCampaigns){
+  result.campaignStatus='unavailable';
+  try{
+   const d=await search('SELECT campaign.id, campaign.name, campaign.advertising_channel_type, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions FROM campaign'+where+' ORDER BY campaign.id');
+   if(d.results!==undefined&&!Array.isArray(d.results))throw Error('Invalid campaigns');
+   const rows=d.results||[],seen=new Set(),campaigns=[];
+   if(rows.length>10000)throw Error('Unexpected page size');
+   for(const row of rows){
+    const id=String(row.campaign?.id??''),v=row.metrics;
+    if(!/^\d{1,32}$/.test(id)||seen.has(id)||!v)throw Error('Invalid campaign row');
+    seen.add(id);
+    const spend=numeric(v.costMicros??0)/1000000,impressions=numeric(v.impressions??0),clicks=numeric(v.clicks??0);
+    if(!Number.isSafeInteger(impressions)||!Number.isSafeInteger(clicks))throw Error('Invalid counts');
+    if(campaigns.length<200)campaigns.push({id,name:typeof row.campaign.name==='string'?row.campaign.name.slice(0,200):id,channelType:typeof row.campaign.advertisingChannelType==='string'?row.campaign.advertisingChannelType:null,currency:c.currencyCode,spend,impressions,clicks,providerConversions:numeric(v.conversions??0),from,to});
+   }
+   result.campaigns=campaigns;result.campaignsHasMore=!!d.nextPageToken||rows.length>200;result.campaignStatus=result.campaignsHasMore?'partial':'verified';
+  }catch{/* Keep verified account totals if campaign details fail. */}
+ }
+ return result;
 }
 export async function readYouTube({channelId,accessToken,from,to,fetcher=fetch}){
  validateDates(from,to);

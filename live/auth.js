@@ -285,6 +285,22 @@
     loadAppOnce();
   }
 
+  window.pawOpenStaffSetup=async function(){
+    if(authBusy||appLoaded||mfaPending||!window.PawStaffAccountSetup)return;
+    const email=(el('authEmail')?.value||'').trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setMessage(mfaText('اكتبي إيميل الحساب أولاً.','Enter your account email first.'));return;}
+    const card=document.querySelector('#authGate .authCard');if(!card)return;
+    const primarySession=await sb.auth.getSession();
+    if(primarySession.data?.session){setMessage(mfaText('سجلي خروج أولاً ثم أعيدي المحاولة.','Sign out first and try again.'));return;}
+    mfaPending=true;
+    const password=el('authPassword');if(password)password.value='';
+    const children=Array.from(card.children);for(const child of children)child.hidden=true;
+    const panel=document.createElement('section');panel.id='pawStaffSetup';card.append(panel);
+    const proof=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'paw-live-staff-account-setup'}});
+    const back=message=>{panel.remove();for(const child of children)child.hidden=false;mfaPending=false;mode='login';renderMode();if(message)setMessage(message,true);};
+    window.PawStaffAccountSetup.mount({panel,proof,email,language:document.documentElement.lang,onDone:back,onExit:()=>back('')});
+  };
+
   window.pawAuthToggleMode = function() {
     mode = mode === 'login' ? 'activate' : 'login';
     renderMode();
@@ -336,7 +352,7 @@
       if (msg.includes('Invalid login credentials')) {
         setMessage('الإيميل أو الباسورد غير صحيح.');
       } else if (msg.includes('Email not confirmed')) {
-        setMessage('لازم أول شيء تأكدين الإيميل من الرسالة اللي وصلتج.');
+        setMessage(mfaText('الإيميل غير مؤكد. اختاري تأكيد البريد أو إعداد كلمة المرور أدناه.','Email not confirmed. Select Confirm email or set password below.'));
       } else if (msg.includes('User already registered')) {
         setMessage('هذا الإيميل مفعّل من قبل. اختاري "عندي حساب بالفعل".');
       } else {

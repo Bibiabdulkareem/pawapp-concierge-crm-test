@@ -17,7 +17,7 @@ export function createHandler(env,{store,fetcher=fetch}={}){
   const asset=p=>p==='youtube'?env('PAWAPP_LIVE_YOUTUBE_CHANNEL_ID'):env('PAWAPP_LIVE_GOOGLE_ADS_CUSTOMER_ID');
   const loginCustomerId=env('PAWAPP_LIVE_GOOGLE_ADS_LOGIN_CUSTOMER_ID');
   const configured=p=>!!cfg.clientId&&!!cfg.clientSecret&&(p==='youtube'?/^UC[A-Za-z0-9_-]{22}$/.test(asset(p)||''):env('PAWAPP_LIVE_GOOGLE_ADS_ENABLED')==='true'&&/^\d{10}$/.test(asset(p)||'')&&(!loginCustomerId||/^\d{10}$/.test(loginCustomerId)));
-  const report=(p,t,from,to)=>p==='youtube'?readYouTube({channelId:asset(p),accessToken:t,from,to,fetcher}):readGoogleAds({customerId:asset(p),accessToken:t,loginCustomerId,from,to,fetcher});
+  const report=(p,t,from,to,options={})=>p==='youtube'?readYouTube({channelId:asset(p),accessToken:t,from,to,fetcher}):readGoogleAds({customerId:asset(p),accessToken:t,loginCustomerId,from,to,period:options.period??null,includeCampaigns:options.includeCampaigns===true,fetcher});
   if(request.method==='GET'){
    if(!url.search)return json({status:'callback_ready',environment:'LIVE'});
    const state=url.searchParams.get('state')||'';
@@ -53,9 +53,11 @@ export function createHandler(env,{store,fetcher=fetch}={}){
    if(input.action==='status')return json({status:conn?'authorized':'pending_authorization'});
    if(input.action!=='report')return json({status:'invalid_action'},400);
    if(!conn)return json({status:'pending_authorization'});
+   if(p==='googleAds'&&input.period!=null&&!['maximum','last_30d','last_90d'].includes(input.period))return json({status:'invalid_period'},400);
+   if(p==='googleAds'&&input.period==='maximum'&&(input.from!=null||input.to!=null))return json({status:'invalid_period'},400);
    const t=await refreshAccess(cfg,p,conn.refreshToken,fetcher);
    if(t.refreshToken!==conn.refreshToken)throw Error('Refresh rotation requires atomic storage');
-   return json({status:'connected',...await report(p,t.accessToken,input.from,input.to)});
+   return json({status:'connected',...await report(p,t.accessToken,input.from,input.to,p==='googleAds'?{period:input.period,includeCampaigns:input.includeCampaigns===true}:{})});
   }catch(e){return json({status:'unavailable',httpStatus:/^Google (?:token|report) HTTP (\d{3})$/.test(e?.message||'')?Number(e.message.slice(-3)):null},503);}
  };
 }

@@ -111,6 +111,8 @@
     }
     const tt=data?.tiktok;
     if(tt?.status==='connected'&&tt.period===period&&valid(tt[metric]))rows.push({key:'tiktok',value:tt[metric],currency:tt.currency});
+    const google=data?.googleAds;
+    if(google?.status==='connected'&&google.period===period&&valid(google[metric]))rows.push({key:'googleAds',value:google[metric],currency:google.currency});
     const meta=data?.metaAds;
     if(meta?.status==='connected' && meta.period===period) {
       const summary=meta.summary;
@@ -146,7 +148,8 @@
     const mf=new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:3});
     const tf=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuwait'});
     const number=n=>valid(n)?nf.format(n):'—';
-    const cash=(n,c)=>valid(n)&&c?mf.format(n)+' '+c:'—';
+    const kwd=new Intl.NumberFormat(locale,{minimumFractionDigits:3,maximumFractionDigits:3});
+    const cash=(n,c)=>valid(n)&&c?(c==='KWD'?kwd:mf).format(n)+' '+c:'—';
     const percent=n=>valid(n)?mf.format(n)+'%':'—';
     const timestamp=value=>{const d=new Date(value);return value&&Number.isFinite(d.getTime())?tf.format(d):'—';};
     const palette=Object.fromEntries(platforms.map(([key,ar,en,color])=>[key,{name:t(ar,en),color}]));
@@ -156,7 +159,7 @@
     const data=fetching?null:results;
     const isLive=key=>data?.[key]?.status==='connected';
     const ads=key=>isLive(key)&&data[key].period===adPeriod?data[key]:null;
-    const snap=ads('snapchat'),meta=ads('metaAds'),tiktokReport=ads('tiktok');
+    const snap=ads('snapchat'),meta=ads('metaAds'),tiktokReport=ads('tiktok'),googleReport=ads('googleAds');
     const metaSummary=meta?.summary;
     const snapSummary=snap&&!snap.hasMore?snap:null;
 
@@ -294,9 +297,9 @@
 
     const compare=disclosure(root,'account-comparison',t('إجماليات الحسابات وتفاصيل تكلفة الإعلان','Account totals & advertising cost details'));
     const comparison=add(compare,'div','','pm-compact-list');
-    for(const key of ['snapchat','metaAds','tiktok']) {
-      const report=key==='snapchat'?snap:key==='tiktok'?tiktokReport:meta;
-      const summary=key==='snapchat'?snapSummary:key==='tiktok'?tiktokReport:metaSummary;
+    for(const key of ['snapchat','metaAds','tiktok','googleAds']) {
+      const report=({snapchat:snap,metaAds:meta,tiktok:tiktokReport,googleAds:googleReport})[key];
+      const summary=({snapchat:snapSummary,metaAds:metaSummary,tiktok:tiktokReport,googleAds:googleReport})[key];
       const node=disclosure(comparison,'compare-'+key,name(key),'pm-platform');
       node.style.setProperty('--pm-color',color(key));
       const headline=node.querySelector('summary');
@@ -316,6 +319,7 @@
         [key==='snapchat'?t('نسبة السحب','Swipe rate'):t('نسبة النقر (CTR)','CTR'),percent(e.rate)],
       ];
       if(key==='snapchat'||key==='tiktok')rows.push([t('مشاهدات الفيديو','Video views'),number(summary.videoViews)]);
+      if(key==='googleAds')rows.push([t('تحويلات المنصة','Provider conversions'),number(summary.providerConversions)]);
       for(const [label,value] of rows)add(node,'small',label+' · '+value);
       if(summary.from&&summary.to)add(node,'small',String(summary.from).slice(0,10)+' – '+String(summary.to).slice(0,10),'hint').dir='ltr';
     }
@@ -351,7 +355,7 @@
     for(const key of ['snapchat','instagram','facebook','tiktok','whatsapp','youtube','googleAds']){
       const group=crmGroups.get(key==='googleAds'?'google':key);
       const distinct=crmReady?(group?.phones.size??0):null,cases=crmReady?(group?.cases??0):null,completed=crmReady?(group?.completed??0):null;
-      const report=key==='snapchat'?snapSummary:key==='tiktok'?tiktokReport:['instagram','facebook'].includes(key)?aggregatePlacement(key):null;
+      const report=key==='snapchat'?snapSummary:key==='tiktok'?tiktokReport:key==='googleAds'?googleReport:['instagram','facebook'].includes(key)?aggregatePlacement(key):null;
       const node=disclosure(acquisitionList,'acquisition-'+key,name(key),'pm-platform');node.style.setProperty('--pm-color',color(key));
       add(node.querySelector('summary'),'small',t('عملاء مسجلون','Recorded customers')+' · '+number(distinct)+' | '+t('عمليات','Cases')+' · '+number(cases),'hint');
       const grid=add(node,'div','','pm-platform-kpis');
@@ -439,7 +443,7 @@
           const grid=add(node,'div','','pm-platform-kpis');
           if(key==='youtube'){metric(grid,t('المشاهدات','Views'),number(g.views));metric(grid,t('دقائق المشاهدة','Watch minutes'),number(g.watchMinutes));metric(grid,t('المشتركون الجدد','Subscribers gained'),number(g.subscribersGained));metric(grid,t('المشتركون المغادرون','Subscribers lost'),number(g.subscribersLost));}
           else{metric(grid,t('الإنفاق','Spend'),cash(g.spend,g.currency));metric(grid,t('الظهور','Impressions'),number(g.impressions));metric(grid,t('النقرات','Clicks'),number(g.clicks));metric(grid,t('تحويلات المنصة','Provider conversions'),number(g.providerConversions));}
-          add(node,'small',g.from+' – '+g.to+' · '+timestamp(g.updatedAt),'hint');
+          add(node,'small',(g.from&&g.to?g.from+' – '+g.to:g.period==='maximum'?t('السجل المتاح','Available history'):'—')+' · '+timestamp(g.updatedAt),'hint');
         }
         continue;
       }
@@ -482,24 +486,29 @@
     }
 
     const campaigns=card(root,t('تفاصيل الحملات الإعلانية','Ad campaign details'));
-    for(const key of ['snapchat','metaAds']){
-      const report=key==='snapchat'?snap:meta;
-      const node=disclosure(campaigns,'campaigns-'+key,name(key)+' · '+(Array.isArray(report?.campaigns)?nf.format(report.campaigns.length)+' '+t('حملة','campaigns'):t('لا تقرير مؤكد','No verified report')));
+    for(const key of ['snapchat','metaAds','tiktok','googleAds']){
+      const report=({snapchat:snap,metaAds:meta,tiktok:tiktokReport,googleAds:googleReport})[key];
+      const more=report?.hasMore||report?.campaignsHasMore||report?.campaignStatus==='partial';
+      const rows=report?.campaignStatus==='unavailable'?null:report?.campaigns;
+      const node=disclosure(campaigns,'campaigns-'+key,name(key)+' · '+(Array.isArray(rows)?nf.format(rows.length)+' '+t('حملة','campaigns'):t('لا تقرير مؤكد','No verified report')));
+      node.setAttribute('data-paw-campaign',key);
       const h=[t('الحملة','Campaign'),t('الإنفاق','Spend'),t('الظهور','Impressions'),key==='snapchat'?t('السحب للأعلى','Swipes'):t('النقرات','Clicks')];
-      if(key==='snapchat')h.push(t('مشاهدات الفيديو','Video views'));
+      if(key==='snapchat'||key==='tiktok')h.push(t('مشاهدات الفيديو','Video views'));
+      if(key==='googleAds')h.push(t('تحويلات المنصة','Provider conversions'));
       h.push('CPM',key==='snapchat'?t('تكلفة السحب','Cost per swipe'):'CPC',key==='snapchat'?t('نسبة السحب','Swipe rate'):'CTR',t('فترة التقرير','Report dates'));
-      if(!report||!Array.isArray(report.campaigns))add(node,'p',t('لا توجد نتائج مؤكدة للعرض.','No verified results available.'),'hint');
-      else if(!report.campaigns.length)add(node,'p',t('لا توجد حملات للفترة المختارة.','No campaigns for the selected period.'),'hint');
-      else dataTable(node,h,report.campaigns.map(c=>{
+      if(!Array.isArray(rows))add(node,'p',t('لا توجد نتائج مؤكدة للعرض.','No verified results available.'),'hint');
+      else if(!rows.length&&!more)add(node,'p',t('لا توجد حملات للفترة المختارة.','No campaigns for the selected period.'),'hint');
+      else if(rows.length)dataTable(node,h,rows.map(c=>{
         const action=key==='snapchat'?c.swipes:c.clicks,e=efficiency(c.spend,c.impressions,action);
         const values=[c.name||'—',cash(c.spend,c.currency||report.currency),number(c.impressions),number(action)];
-        if(key==='snapchat')values.push(number(c.videoViews));
+        if(key==='snapchat'||key==='tiktok')values.push(number(c.videoViews));
+        if(key==='googleAds')values.push(number(c.providerConversions));
         values.push(cash(e.cpm,c.currency||report.currency),cash(e.cpc,c.currency||report.currency),percent(e.rate));
         const from=c.from||report.from,to=c.to||report.to;
-        values.push(from&&to?String(from).slice(0,10)+' – '+String(to).slice(0,10):'—');
+        values.push(from&&to?String(from).slice(0,10)+' – '+String(to).slice(0,10):report.period==='maximum'&&(key==='tiktok'||key==='googleAds')?t('السجل المتاح','Available history'):'—');
         return values;
       }));
-      if(report?.hasMore)add(node,'p',t('التقرير جزئي؛ توجد حملات إضافية.','Partial report; more campaigns exist.'),'hint');
+      if(more)add(node,'p',t('التقرير جزئي؛ توجد حملات إضافية.','Partial report; more campaigns exist.'),'hint');
     }
   }
 
@@ -588,9 +597,11 @@
       const end=new Date(Date.now()-86400000).toISOString().slice(0,10);
       const days=adPeriod==='last_90d'?90:30;
       const from=new Date(Date.parse(end)-(days-1)*86400000).toISOString().slice(0,10);
-      const r=await googleInvoke(key,'report',{from,to:end});
-      googleStates[key]=r.status==='connected'?{...r,updatedAt:new Date().toISOString()}:r;
-    }catch{googleStates[key]={status:'unavailable'};}
+      googleStates[key]=s;
+      const extra=key==='googleAds'?{period:adPeriod,includeCampaigns:true,...(adPeriod==='maximum'?{}:{from,to:end})}:{from,to:end};
+      const r=await googleInvoke(key,'report',extra);
+      googleStates[key]=r.status==='connected'?{...r,updatedAt:new Date().toISOString()}:r.status==='unavailable'?{status:'authorized',reportStatus:'unavailable'}:r;
+    }catch{googleStates[key]=googleStates[key]?.status==='authorized'?{status:'authorized',reportStatus:'unavailable'}:{status:'unavailable'};}
   }
   async function startGoogle(key){
     if(googleBusy.has(key)||googleStates[key]?.status!=='pending_authorization'||window.PAWAPP_AUTH?.access?.role!=='admin')return;
@@ -616,13 +627,13 @@
       const client=window.PAWAPP_AUTH.client;
       const [insights,tiktok]=await Promise.allSettled([
         client.functions.invoke('concierge-social-insights-live',{body:{adPeriod}}),
-        (async()=>{const status=await client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'status'}});if(status.error||status.data?.status!=='authorized')return status;try{const report=await client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'metrics',period:adPeriod}});return !report.error&&report.data?.status==='connected'?report:status;}catch{return status;}})(),
+        (async()=>{const status=await client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'status'}});if(status.error||status.data?.status!=='authorized')return status;try{const report=await client.functions.invoke('concierge-tiktok-callback-live',{body:{action:'metrics',period:adPeriod,includeCampaigns:true}});return !report.error&&report.data?.status==='connected'?report:status;}catch{return status;}})(),
         checkGoogle('youtube'),checkGoogle('googleAds'),checkSnap()
       ]);
       tiktokState=tiktok.status==='fulfilled'&&!tiktok.value?.error?tiktok.value?.data:null;
       const value=insights.status==='fulfilled'?insights.value:null;
       if(!value||value.error||!value.data?.instagram||!value.data?.facebook)throw new Error('Platform insights unavailable');
-      results={...value.data,tiktok:tiktokState};
+      results={...value.data,tiktok:tiktokState,googleAds:googleStates.googleAds};
       for(const key of ['instagram','facebook','metaAds','snapchat','tiktok']){
         const p=results[key];
         if(p?.status==='connected'&&Number.isFinite(Date.parse(p.updatedAt)))lastSuccess.set(key,p.updatedAt);

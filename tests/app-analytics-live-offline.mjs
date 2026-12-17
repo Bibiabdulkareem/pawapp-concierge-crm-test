@@ -52,3 +52,26 @@ test('Play documented alternate uninstall column',()=>{const r=parsePlay(bytes(h
 test('Play diagnostic: media size mismatch',async()=>{const r=await readPlayReports(playFixture(header+fixtureRow,{size:1}),'synthetic-token',fixtureNow);assert.equal(r.reports.installs.reason,'media_size_mismatch');assert.equal(r.reports.installs.counts,undefined)});
 test('Play diagnostic: CSV schema error is redacted',async()=>{const r=await readPlayReports(playFixture('Date,Package Name,Country,PRIVATE_COLUMN\n2026-11-03,com.paw.customer,KW,1\n'),'synthetic-token',fixtureNow);assert.equal(r.reports.installs.reason,'csv_schema');assert.ok(!JSON.stringify(r).includes('PRIVATE_COLUMN'))});
 test('Play diagnostic: network error is redacted',async()=>{const r=await readPlayReports(playFixture(header+fixtureRow,{throwMedia:true}),'synthetic-token',fixtureNow);assert.equal(r.reports.installs.reason,'media_request_failed');assert.ok(!JSON.stringify(r).includes('PRIVATE_NETWORK_DETAIL'))});
+
+import {gzipSync} from 'node:zlib';
+function transcodedFixture({raw=false,conflict=false}={}){
+ const plain=Buffer.concat([Buffer.from([255,254]),Buffer.from(header+fixtureRow,'utf16le')]),stored=gzipSync(plain);
+ return async url=>{
+  const u=new URL(url),name=decodeURIComponent(u.pathname.split('/').at(-1));
+  if(!name.includes('/installs/'))return Response.json({error:{errors:[{reason:'notFound'}]}},{status:404});
+  if(u.searchParams.get('alt')!=='media')return Response.json({name,size:String(stored.length),generation:'123',contentEncoding:'gzip'});
+  return new Response(raw?stored:plain,{headers:{'x-goog-stored-content-encoding':'gzip','x-goog-stored-content-length':String(conflict?1:stored.length),'x-goog-generation':'123',...(raw?{'content-encoding':'gzip'}:{})}});
+ };
+}
+test('Play validates provider-decompressed UTF-16 report',async()=>{
+ const r=await readPlayReports(transcodedFixture(),'synthetic-token',fixtureNow);
+ assert.equal(r.reports.installs.status,'report_available');assert.equal(r.reports.installs.counts['Daily Device Installs'],5);
+});
+test('Play handles stored gzip report',async()=>{
+ const r=await readPlayReports(transcodedFixture({raw:true}),'synthetic-token',fixtureNow);
+ assert.equal(r.reports.installs.status,'report_available');assert.equal(r.reports.installs.counts['Daily Device Installs'],5);
+});
+test('Play rejects conflicting storage length',async()=>{
+ const r=await readPlayReports(transcodedFixture({conflict:true}),'synthetic-token',fixtureNow);
+ assert.equal(r.reports.installs.status,'unavailable');assert.equal(r.reports.installs.counts,undefined);
+});

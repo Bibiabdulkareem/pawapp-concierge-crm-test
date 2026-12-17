@@ -305,6 +305,7 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
     <div class="authSwitch">
       <button id="authModeBtn" type="button" onclick="pawAuthToggleMode()"><!--paw-i18n-->أول مرة؟ فعّلي الحساب</button>
     </div>
+    <div class="authSwitch"><button id="pawStaffSetupButton" type="button" onclick="pawOpenStaffSetup()"><!--paw-i18n-->تأكيد البريد أو إعداد كلمة المرور</button></div>
     <div id="authMessage" class="authMsg"></div>
   </div>
 </div>
@@ -859,7 +860,8 @@ window.PawProviderAffiliations=(function(){
 <script src="staff-email-verification.js?v=20261201-1"></script>
 <script src="app-analytics.js?v=20261209-7"></script>
 <!-- Optional campaign attribution report deferred; operational source and provider reports remain separate. -->
-<script src="auth.js?v=20261214-live-draft"></script>
+<script src="staff-account-setup.js?v=20261217-qa1"></script>
+<script src="auth.js?v=20261217-staff-setup-qa1"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="bulk-import.js?v=20261021-diagnostic7"></script>
 <script>

@@ -113,7 +113,7 @@ test('GA annual fallback requests the full selected interval independently for e
   calls.push(query);
   assert.deepEqual(query.dateRanges,[{startDate:selectedAnnual.from,endDate:selectedAnnual.to}]);
   const ids=query.dimensionFilter.filter.inListFilter.values;
-  if(ids.length===2)return {status:200,body:{...ga,metadata:{subjectToThresholding:true}}};
+  if(ids.length===2)return {status:500,body:{}};
   const row={...ga.rows[0],dimensionValues:[{value:ids[0]}]};
   return {status:200,body:{...ga,rows:[row],metadata:{timeZone:'Etc/GMT-2'}}};
  },selectedAnnual);

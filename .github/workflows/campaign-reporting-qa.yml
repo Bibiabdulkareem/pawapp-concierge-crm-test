@@ -1,0 +1,22 @@
+name: Campaign reporting offline QA
+on:
+  push:
+    branches: ["qa/campaign-reporting-20261217"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/campaign-reporting-20261217'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check live/social-platforms.js
+      - run: node tests/campaign-reporting-google.mjs
+      - run: node tests/tiktok-live-gates.mjs
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/campaign-reporting-browser.py
+      - run: python tests/social-persistent-browser.py

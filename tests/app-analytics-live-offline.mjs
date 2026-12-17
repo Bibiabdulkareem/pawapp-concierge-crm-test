@@ -75,3 +75,30 @@ test('Play rejects conflicting storage length',async()=>{
  const r=await readPlayReports(transcodedFixture({conflict:true}),'synthetic-token',fixtureNow);
  assert.equal(r.reports.installs.status,'unavailable');assert.equal(r.reports.installs.counts,undefined);
 });
+
+test('Play selected cross-month dates are summed only once; unavailable days remain partial',async()=>{
+ const range={from:'2026-11-30',to:'2026-12-02'};
+ const r=await readPlayReports(async url=>{
+  const u=new URL(url),name=decodeURIComponent(u.pathname.split('/').at(-1));
+  if(!name.includes('/installs/'))return Response.json({error:{errors:[{reason:'notFound'}]}},{status:404});
+  const csv=name.includes('_202611_')?header+'2026-11-29,com.paw.customer,KW,100,100,0\n2026-11-30,com.paw.customer,KW,4,3,1\n':header+'2026-12-01,com.paw.customer,KW,5,4,0\n';
+  const data=bytes(csv);
+  return u.searchParams.get('alt')!=='media'?Response.json({name,size:String(data.length),generation:'123'}):new Response(data);
+ },'synthetic-token',fixtureNow,range);
+ const a=r.reports.installs;
+ assert.equal(a.counts['Daily Device Installs'],9);
+ assert.equal(a.counts['Daily User Installs'],7);
+ assert.equal(a.reportedDays,2);
+ assert.equal(a.expectedDays,3);
+ assert.equal(a.coverage,'partial');
+ assert.equal(a.firstDate,'2026-11-30');
+ assert.equal(a.lastDate,'2026-12-01');
+});
+test('Play exact daily filter never includes neighboring days',()=>{
+ const r=parsePlay(bytes(header+fixtureRow+'2026-11-04,com.paw.customer,KW,99,99,0\n'),'2026-11','installs',{from:'2026-11-03',to:'2026-11-03'});
+ assert.equal(r.counts['Daily Device Installs'],5);
+});
+test('Selected range rejects invalid dates before any provider query',async()=>{
+ const r=await createHandler(env(),async url=>{assert.equal(url,live+'/rest/v1/rpc/can_test_manage_marketing');return Response.json(true)})(new Request(live+'/functions/v1/concierge-app-analytics-live',{method:'POST',headers:auth,body:JSON.stringify({range:{from:'2026-02-30',to:'2026-03-01'}})}));
+ assert.equal(r.status,400);
+});

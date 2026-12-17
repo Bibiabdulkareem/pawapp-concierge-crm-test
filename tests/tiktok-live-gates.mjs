@@ -36,7 +36,7 @@ const user='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',sid='bbbbbbbb-bbbb-4bbb-8bbb-b
 const fixed=new Date('2026-12-16T16:00:00Z');
 const auth='Bearer fixture.'+Buffer.from(JSON.stringify({session_id:sid})).toString('base64url')+'.fixture';
 const fakeKey='fixture-service-role',fakeWorker='fixture-worker-secret-not-a-real-key-1234',fakeToken='fixture-token-not-valid';
-function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12345',advertisers=null,providerStatus=200,flags=true,regionConfirmed=true,rangeFail=false,metadataStatus=200,metadataAccount='12345',reportCurrency=null,currencyMetricStatus=null}={}){
+function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12345',advertisers=null,providerStatus=200,flags=true,regionConfirmed=true,rangeFail=false,metadataStatus=200,metadataAccount='12345',reportCurrency=null,currencyMetricStatus=null,campaignMode='reported'}={}){
  const map={SUPABASE_URL:PROJECT,SUPABASE_SERVICE_ROLE_KEY:fakeKey,SUPABASE_ANON_KEY:'fixture-anon',PAWAPP_LIVE_TIKTOK_WORKER_SECRET:fakeWorker,PAWAPP_LIVE_TIKTOK_APP_SECRET:'fixture-app-secret',PAWAPP_LIVE_TIKTOK_ACTIVATION_ADMIN_ID:user,PAWAPP_LIVE_TIKTOK_ADVERTISER_ID:'12345',PAWAPP_LIVE_TIKTOK_REPORT_DATE:'2026-12-15',PAWAPP_LIVE_TIKTOK_REPORT_CURRENCY:'KWD',PAWAPP_LIVE_TIKTOK_EXPECTED_EGRESS_IP:'192.0.2.12',PAWAPP_LIVE_TIKTOK_ENABLED:'true',PAWAPP_LIVE_TIKTOK_REGION_APPROVED:'true'};
  let state=null,connection=null,exchanges=0,reports=0,regionalCalls=0,probes=0;
  if(!flags)delete map.PAWAPP_LIVE_TIKTOK_ENABLED;
@@ -84,6 +84,12 @@ function harness({ip='192.0.2.12',ips=null,active=true,admin=true,advertiser='12
    }
    if(u.pathname==='/open_api/v1.3/report/integrated/get/'){
     reports++;assert.equal(opt.headers['Access-Token'],fakeToken);assert.equal(u.searchParams.get('advertiser_id'),'12345');
+    if(u.searchParams.get('data_level')==='AUCTION_CAMPAIGN'){
+      assert.deepEqual(JSON.parse(u.searchParams.get('dimensions')),['campaign_id']);
+      if(campaignMode==='unavailable')return out({code:40001},403);
+      if(campaignMode==='empty')return out({code:0,data:{list:[],page_info:{total_page:0}}});
+      return out({code:0,data:{page_info:{total_page:campaignMode==='partial'?2:1},list:[{dimensions:{campaign_id:'45678'},metrics:{campaign_name:'Campaign fixture',currency:'KWD',spend:'1.000',impressions:'100',clicks:'2',video_play_actions:'5'}}]}});
+    }
     if(JSON.parse(u.searchParams.get('metrics')).includes('currency')){
       if(currencyMetricStatus)return out({code:currencyMetricStatus,request_id:'fixture-optional-metric'});
       if(reportCurrency)return out({...data,data:{...data.data,list:[{dimensions:{advertiser_id:'12345'},metrics:{...data.data.list[0].metrics,currency:reportCurrency}}]}});
@@ -168,3 +174,17 @@ const permission=harness({currencyMetricStatus:40001});await permission.h(new Re
 assert.equal((await (await permission.post('metrics',{period:'maximum'})).json()).status,'authorized');
 assert.equal(permission.count().reports,2);assert.equal(permission.count().exchanges,1);
 console.log('PASS report-provided currency, bounded invalid-metric fallback, no retry on permission denial');
+
+for(const mode of ['reported','partial','empty','unavailable']){
+ const t=harness({campaignMode:mode});await t.h(new Request(await begin(t)));
+ const r=await (await t.post('metrics',{period:'maximum',includeCampaigns:true})).json();
+ assert.equal(r.status,'connected');assert.equal(r.spend,1);assert.equal(t.count().exchanges,1);assert.equal(t.count().reports,3);
+ assert.equal(r.campaignStatus,mode==='reported'||mode==='empty'?'verified':mode);
+ if(mode==='unavailable')assert.equal(r.campaigns,undefined);
+ else if(mode==='empty')assert.deepEqual(r.campaigns,[]);
+ else {assert.equal(r.campaigns[0].name,'Campaign fixture');assert.equal(r.campaigns[0].spend,1);assert.equal(r.campaignsHasMore,mode==='partial');}
+}
+const dated=harness();await dated.h(new Request(await begin(dated)));
+const dr=await (await dated.post('metrics',{period:'last_30d',includeCampaigns:true})).json();
+assert.equal(dr.status,'connected');assert.equal(dr.from,'2026-11-16');assert.equal(dr.to,'2026-12-15');assert.equal(dr.campaignStatus,'verified');
+console.log('PASS campaign details, partial/empty/unavailable, verified account date window, saved authorization');

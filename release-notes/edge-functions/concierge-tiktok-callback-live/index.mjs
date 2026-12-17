@@ -87,13 +87,12 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     }
     // Date-bounded reports require a verified account timezone. Lifetime totals
     // do not, so retrieve them first, with no dependency on account metadata.
-    let accountMeta=null;
-    // Explicit Kuwait calendar dates. TikTok interprets them in its advertiser timezone.
-    // No unavailable advertiser-info permission is required for date-bounded reports.
-    const timezone="Asia/Kuwait";
+    let accountMeta=period==="maximum"?null:await metadata();
+    const timezone=accountMeta?.timezone;
     let from=null,to=null;
     if(period==="maximum")q.set("query_lifetime","true");
     else{
+     if(typeof timezone!=="string"||!timezone)return {status:"authorized",reportStatus:"account_timezone_unverified"};
      const parts=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(clock());
      const get=k=>Number(parts.find(x=>x.type===k)?.value);
      const midnight=Date.UTC(get("year"),get("month")-1,get("day"));
@@ -124,10 +123,10 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     if(m&&(!Number.isFinite(rawSpend)||impressions===null||clicks===null))return {status:"authorized",reportStatus:"invalid_metrics"};
     const suppliedCurrency=body?.data?.list?.[0]?.metrics?.currency;
     const reportCurrency=typeof suppliedCurrency==="string"&&/^[A-Z]{3}$/.test(suppliedCurrency)?suppliedCurrency:null;
-    if(m&&!reportCurrency)accountMeta=await metadata();
+    if(period==="maximum"&&m&&!reportCurrency)accountMeta=await metadata();
     const currency=reportCurrency&&accountMeta?.currency&&reportCurrency!==accountMeta.currency?null:reportCurrency??accountMeta?.currency??null;
     log("tiktok_currency_verification",{period,verified:currency!==null,source:currency===null?"unavailable":reportCurrency?"report":"account_metadata",currency:currency??null});
-    const result={status:"connected",period,currency,currencyVerified:currency!==null,reportKind:report.kind,from,to,dateBasis:period==="maximum"?"lifetime":"kuwait_calendar",spend:currency?rawSpend:null,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
+    const result={status:"connected",period,currency,currencyVerified:currency!==null,reportKind:report.kind,from,to,spend:currency?rawSpend:null,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
     if(includeCampaigns){
      // Keep account totals independent of campaign retrieval, including empty and partial lists.
      result.campaignStatus="unavailable";

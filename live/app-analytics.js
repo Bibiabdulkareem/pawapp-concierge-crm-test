@@ -1,7 +1,7 @@
 /* PawApp LIVE: read-only app analytics. No credentials in the browser. */
 (function(){
 'use strict';
-const state={data:null,busy:null,error:false,at:0,views:new Map(),mode:'weekly',range:null,draftFrom:'',draftTo:'',rangeError:false};
+const state={data:null,busy:null,error:false,at:0,views:new Map(),mode:'weekly',range:null,draftFrom:'',draftTo:'',rangeError:false,historyMessage:null,historyBusy:false};
 const DAY=86400000,day=n=>new Date(n).toISOString().slice(0,10);
 const validDay=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&day(Date.parse(v))===v;
 const yesterday=()=>day(Date.now()+3*3600000-DAY);
@@ -24,13 +24,23 @@ function coverageText(r,t){
 
 const allowed=()=>['admin','marketing_manager'].includes(window.PAWAPP_AUTH?.access?.role);
 function el(parent,tag,value,cls){const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);parent.append(e);return e;}
-const labels={counts_available:['التنزيلات متاحة','Downloads available'],segment_host_unverified:['بانتظار التحقق من عنوان تحميل التقرير','Report download host not verified'],segment_download_failed:['تعذر تحميل ملف التقرير','Report download failed'],report_validation_failed:['تعذر التحقق من ملف التقرير','Report validation failed'],no_complete_partition:['لا توجد بيانات مكتملة لليوم المطلوب','No complete daily partition'],incomplete_response:['استجابة غير مكتملة','Incomplete response'],ambiguous_report:['تقارير متعارضة','Ambiguous report'],configuration_required:['إعداد الربط غير مكتمل','Configuration required'],not_verified:['بانتظار التحقق من صلاحية Google Play','Google Play access not verified'],no_active_request:['لا يوجد طلب تقارير نشط','No active report request'],awaiting_report:['بانتظار تجهيز التقرير من Apple','Awaiting Apple report'],awaiting_daily_instance:['بانتظار أول ملف يومي','Awaiting first daily file'],provider_error:['تعذر قراءة التقرير من المنصة','Provider report error'],token_error:['تعذر المصادقة مع Google','Google authentication error'],report_available:['التقرير متاح','Report available'],unavailable:['تعذر جلب البيانات','Data unavailable']};
+const labels={counts_available:['التنزيلات متاحة','Downloads available'],segment_host_unverified:['بانتظار التحقق من عنوان تحميل التقرير','Report download host not verified'],segment_download_failed:['تعذر تحميل ملف التقرير','Report download failed'],report_validation_failed:['تعذر التحقق من ملف التقرير','Report validation failed'],no_complete_partition:['لا توجد بيانات مكتملة للفترة المطلوبة','No complete data for requested period'],partial_report:['بعض البيانات متاحة','Some data available'],incomplete_response:['استجابة غير مكتملة','Incomplete response'],ambiguous_report:['تقارير متعارضة','Ambiguous report'],configuration_required:['إعداد الربط غير مكتمل','Configuration required'],not_verified:['بانتظار التحقق من صلاحية Google Play','Google Play access not verified'],no_active_request:['لا يوجد طلب تقارير نشط','No active report request'],awaiting_report:['بانتظار تجهيز التقرير من Apple','Awaiting Apple report'],awaiting_daily_instance:['بانتظار أول ملف يومي','Awaiting first daily file'],provider_error:['تعذر قراءة التقرير من المنصة','Provider report error'],token_error:['تعذر المصادقة مع Google','Google authentication error'],report_available:['التقرير متاح','Report available'],unavailable:['تعذر جلب البيانات','Data unavailable']};
 function appleCard(d,t,info,provider,el){
  const a=d.apple,validDate=typeof a?.reportDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(a.reportDate)&&Number.isFinite(Date.parse(a.reportDate))&&new Date(a.reportDate).toISOString().slice(0,10)===a.reportDate;
  const validCounts=a?.status==='counts_available'&&validDate&&[a.firstTimeDownloads,a.redownloads,a.totalDownloads].every(v=>Number.isSafeInteger(v)&&v>=0)&&a.firstTimeDownloads+a.redownloads===a.totalDownloads;
  const desc=validCounts?(coverageText(a,t)||t('آخر يوم مكتمل: ','Latest complete day: ')+a.reportDate):a?.status==='counts_available'?t('تعذر التحقق من أعداد التقرير','Report counts could not be verified'):a?.status==='report_available'?t('ملف التقرير متاح؛ الأعداد لم تُقرأ بعد','Report file available; counts not extracted yet'):info(a);
  const box=provider('App Store',a,'',[[t('التنزيلات لأول مرة','First-time downloads'),validCounts?a.firstTimeDownloads:null],[t('إعادة التنزيل','Redownloads'),validCounts?a.redownloads:null],[t('إجمالي التنزيلات دون التحديثات','Total downloads excluding updates'),validCounts?a.totalDownloads:null],[t('زيارات صفحة المتجر','Product page views'),null]],desc);
  el(box,'p',t('التنزيلات تخص الأيام المتاحة فقط؛ زيارات المتجر تحتاج تقريرًا مستقلًا.','Downloads cover available days only; store visits require a separate report.'),'hint');
+ const history=a?.historyStatus;
+ if(history&&history!=='complete'){
+  const messages={snapshot_required:['السجل التاريخي غير مطلوب من Apple بعد.','Historical snapshot has not been requested from Apple.'],snapshot_pending_or_unavailable:['طلب السجل التاريخي موجود، لكن الملفات غير متاحة حاليًا.','Historical snapshot exists; files are not currently available.'],snapshot_available_partial:['بعض ملفات السجل التاريخي متاحة؛ التغطية ليست كاملة.','Some historical files are available; coverage is incomplete.']};
+  el(box,'p',t(...(messages[history]||['التغطية التاريخية غير مكتملة.','Historical coverage is incomplete.'])),'hint');
+  if(history==='snapshot_required'&&window.PAWAPP_AUTH?.access?.role==='admin'){
+   const button=el(box,'button',t('طلب السجل التاريخي من Apple','Request Apple historical data'),'btn primary');button.type='button';button.disabled=!!state.busy||state.historyBusy;
+   button.onclick=()=>void requestHistory(t);
+  }
+ }
+ if(state.historyMessage){const p=el(box,'p',t(...state.historyMessage),'hint');p.setAttribute('role','status');}
 }
 function playInfo(p,t,info){
  const reports=Object.values(p?.reports??{});
@@ -44,6 +54,7 @@ function playCard(d,t,info,provider,el){
  const range=r=>r?.status==='report_available'&&/^\d{4}-\d{2}-\d{2}$/.test(r.firstDate??'')&&/^\d{4}-\d{2}-\d{2}$/.test(r.lastDate??'')?r.firstDate+' — '+r.lastDate:null;
  const box=provider('Google Play – Android',p,'android',[[t('تثبيتات الأجهزة (مجموع يومي)','Device installs (daily sum)'),counts(inst,'Daily Device Installs')],[t('تثبيتات المستخدمين (مجموع يومي)','User installs (daily sum)'),counts(inst,'Daily User Installs')],[t('إزالة التثبيت من الأجهزة','Device uninstalls (daily sum)'),counts(inst,'Daily Device Uninstalls')],[t('زوار المتجر (مجموع يومي)','Store listing visitors (daily sum)'),counts(store,'Store listing visitors')],[t('اكتساب من صفحة المتجر','Store listing acquisitions (daily sum)'),counts(store,'Store listing acquisitions')]],playInfo(p,t,info));
  for(const [name,r] of [[t('فترة التثبيتات','Installs period'),inst],[t('فترة أداء المتجر','Store performance period'),store]])if(r)el(box,'p',name+': '+(coverageText(r,t)||range(r)||info(r))+(r.status!=='report_available'?' · '+info(r):''),'hint');
+ if(store?.metricCoverage)for(const [k,ar,en] of [['Store listing visitors','زوار المتجر','Store visitors'],['Store listing acquisitions','اكتساب المتجر','Store acquisitions']]){const c=store.metricCoverage[k];if(c&&c.coverage!=='complete')el(box,'p',t(ar,en)+': '+coverageText(c,t),'hint');}
 }
 function draw(host,t){
  if(!host.isConnected)return;
@@ -69,12 +80,26 @@ function draw(host,t){
  function provider(title,p,cls,items,description){const box=el(root,'section',undefined,'card pa-provider '+cls);el(box,'h3',title);el(box,'p',description||info(p),'hint');const grid=el(box,'div',undefined,'pa-grid');for(const [label,value] of items){const tile=el(grid,'div',undefined,'pa-tile');el(tile,'small',label);el(tile,'strong',fmt(value));}return box;}
  appleCard(d,t,info,provider,el);
  playCard(d,t,info,provider,el);
- const g=d.ga;const gaBox=provider('Google Analytics',g,'ga',[],g?.status==='report_available'?(typeof g.range==='object'&&g.range?rangeText(g.range):t('آخر 28 يومًا بحسب توقيت المصدر','Last 28 days in source timezone'))+(g.timeZone?' · '+g.timeZone:''):info(g));
- for(const [platform,title] of [['ios','iPhone / iOS'],['android','Android']]){el(gaBox,'h3',title);const values=g?.[platform];if(!values)el(gaBox,'p',t('لا توجد بيانات متحققة لهذا المسار','No verified data for this stream'),'hint');const grid=el(gaBox,'div',undefined,'pa-grid');for(const [label,k] of [[t('المستخدمون النشطون','Active users'),'activeUsers'],[t('المستخدمون الجدد','New users'),'newUsers'],[t('الجلسات','Sessions'),'sessions'],[t('جلسات التفاعل','Engaged sessions'),'engagedSessions'],[t('الأحداث','Events'),'eventCount']]){const tile=el(grid,'div',undefined,'pa-tile');el(tile,'small',label);el(tile,'strong',fmt(values?.[k]));}}
+ const g=d.ga;const gaBox=provider('Google Analytics',g,'ga',[],['report_available','partial_report'].includes(g?.status)?(typeof g.range==='object'&&g.range?rangeText(g.range):t('آخر 28 يومًا بحسب توقيت المصدر','Last 28 days in source timezone'))+(g.timeZone?' · '+g.timeZone:''):info(g));
+ for(const [platform,title] of [['ios','iPhone / iOS'],['android','Android']]){el(gaBox,'h3',title);const values=g?.[platform];if(!values)el(gaBox,'p',t('لا توجد بيانات متحققة لهذا المسار','No verified data for this stream'),'hint');
+ const quality=g?.quality?.[platform];if(values&&quality&&quality!=='complete'){const q={sampled:['الأرقام تقديرية من عينة Google Analytics.','Estimated figures based on GA sampling.'],thresholded:['قد تخضع البيانات لحدود الخصوصية لدى Google.','Google privacy thresholds may limit the data.'],sampled_thresholded:['الأرقام تقديرية وقد تخضع لحدود الخصوصية.','Sampled estimates subject to privacy thresholds.']};el(gaBox,'p',t(...(q[quality]||['تغطية غير مكتملة.','Incomplete coverage.'])),'hint');}const grid=el(gaBox,'div',undefined,'pa-grid');for(const [label,k] of [[t('المستخدمون النشطون','Active users'),'activeUsers'],[t('المستخدمون الجدد','New users'),'newUsers'],[t('الجلسات','Sessions'),'sessions'],[t('جلسات التفاعل','Engaged sessions'),'engagedSessions'],[t('الأحداث','Events'),'eventCount']]){const tile=el(grid,'div',undefined,'pa-tile');el(tile,'small',label);el(tile,'strong',fmt(values?.[k]));}}
  el(root,'p',t('— تعني أن الرقم غير متاح أو غير متحقق، وليس صفرًا. أرقام الاستخدام تختلف عن تنزيلات المتاجر.','— means unavailable or unverified, not zero. Usage metrics are distinct from store downloads.'),'hint');
 }
+async function requestHistory(t){
+ if(!allowed()||window.PAWAPP_AUTH?.access?.role!=='admin'||state.historyBusy||state.busy)return;
+ if(!window.confirm(t('طلب سجل تنزيلات PawApp التاريخي من Apple؟','Request the PawApp historical download report from Apple?')))return;
+ state.historyBusy=true;state.historyMessage=['جاري طلب التقرير التاريخي…','Requesting historical report…'];renderAll();
+ try{const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-app-analytics-live',{body:{action:'request_apple_history'}});
+  if(r.error||r.data?.ok!==true)throw Error('request');
+  const status=r.data.history?.status;
+  const messages={snapshot_requested:['تم قبول طلب التقرير من Apple. البيانات تظهر عند تجهيزها من المصدر.','Apple accepted the request. Data will appear when available from the source.'],snapshot_exists:['يوجد طلب تاريخي مسبق. نتحقق من توفر ملفاته عند التحديث.','A historical request already exists. Refresh to check its files.'],snapshot_permission_required:['مفتاح Apple الحالي لا يملك صلاحية طلب التقرير.','The current Apple API key cannot request reports.'],snapshot_conflict:['Apple رفضت تكرار الطلب؛ حدّثي البيانات للتحقق من الطلب الموجود.','Apple rejected a duplicate request; refresh to check the existing request.']};
+  state.historyMessage=messages[status]||['تعذر طلب التقرير التاريخي؛ لم تتغير بيانات الربط.','Historical report request unavailable; connection settings were not changed.'];
+  if(['snapshot_requested','snapshot_exists','snapshot_conflict'].includes(status)&&state.data?.apple)state.data.apple.historyStatus='snapshot_pending_or_unavailable';
+ }catch{state.historyMessage=['تعذر طلب التقرير التاريخي؛ تحققي من صلاحية الاتصال.','Unable to request the historical report; check connection access.'];}
+ finally{state.historyBusy=false;renderAll();}
+}
 function renderAll(){for(const [host,t] of state.views){if(!host.isConnected)state.views.delete(host);else draw(host,t)}}
-async function refresh(force=false){if(!allowed()||state.busy||!goodRange(state.range)||(!force&&state.at&&Date.now()-state.at<300000))return;state.error=false;state.data=null;state.at=Date.now();state.busy=(async()=>{try{const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-app-analytics-live',{body:{range:{...state.range}}});if(r.error||r.data?.ok!==true||!Number.isFinite(Date.parse(r.data.checkedAt))||r.data.range?.from!==state.range.from||r.data.range?.to!==state.range.to)throw Error('report');state.data=r.data;}catch{state.error=true;}finally{state.busy=null;renderAll();}})();renderAll();return state.busy;}
+async function refresh(force=false){if(!allowed()||state.busy||state.historyBusy||!goodRange(state.range)||(!force&&state.at&&Date.now()-state.at<300000))return;state.error=false;state.data=null;state.at=Date.now();state.busy=(async()=>{try{const r=await window.PAWAPP_AUTH.client.functions.invoke('concierge-app-analytics-live',{body:{range:{...state.range}}});if(r.error||r.data?.ok!==true||!Number.isFinite(Date.parse(r.data.checkedAt))||r.data.range?.from!==state.range.from||r.data.range?.to!==state.range.to)throw Error('report');state.data=r.data;}catch{state.error=true;}finally{state.busy=null;renderAll();}})();renderAll();return state.busy;}
 window.PawAppAnalytics={mount(host,t){if(!allowed()||!host?.isConnected)return;state.views.set(host,t);renderAll();void refresh();}};
 function visible(){return allowed()&&document.visibilityState==='visible'&&Array.from(state.views.keys()).some(host=>host.isConnected&&host.getClientRects().length>0);}
 setInterval(()=>{if(visible())void refresh();},300000);

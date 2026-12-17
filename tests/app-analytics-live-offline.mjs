@@ -161,3 +161,29 @@ test('Apple history action is server-side admin gated and never starts a provide
  const calls=[];const r=await createHandler(env(),async url=>{calls.push(url);if(url.endsWith('/can_test_manage_marketing'))return Response.json(true);if(url.endsWith('/is_test_admin'))return Response.json(false);throw Error('unexpected provider call')})(new Request(live+'/functions/v1/concierge-app-analytics-live',{method:'POST',headers:auth,body:JSON.stringify({action:'request_apple_history'})}));
  assert.equal(r.status,403);assert.equal(calls.length,2);
 });
+
+const diagnosticRange={from:'2026-01-01',to:'2026-12-16'};
+const streamRecord=(id,pkg='com.paw.customer')=>({name:'properties/510440859/dataStreams/'+id,type:'ANDROID_APP_DATA_STREAM',androidAppStreamData:{packageName:pkg,firebaseAppId:'fixture-app'}});
+const eventReport=(rows,metadata={})=>({status:200,body:{dimensionHeaders:[{name:'streamId'},{name:'eventName'}],metricHeaders:[{name:'eventCount'}],rowCount:rows.length,rows:rows.map(([id,event,count])=>({dimensionValues:[{value:id},{value:event}],metricValues:[{value:String(count)}]})),metadata}});
+test('Android diagnostic identifies verified matching streams without merging users or reading unrelated apps',async()=>{
+ const r=await analytics.diagnoseAndroidTracking(async()=>({status:200,body:{dataStreams:[streamRecord(streams.android),streamRecord('456'),streamRecord('789','unrelated.app')]}}),async query=>{
+  assert.deepEqual(query.dateRanges,[{startDate:diagnosticRange.from,endDate:diagnosticRange.to}]);assert.deepEqual(query.dimensions,[{name:'streamId'},{name:'eventName'}]);assert.deepEqual(query.metrics,[{name:'eventCount'}]);assert.deepEqual(query.dimensionFilter.andGroup.expressions[0].filter.inListFilter.values.sort(),[streams.android,'456'].sort());
+  return eventReport([[streams.android,'session_start',37],['456','first_open',10],['456','user_engagement',9]]);
+ },diagnosticRange);
+ assert.equal(r.status,'report_available');assert.equal(r.configuredStream,'matches');assert.equal(r.streams.length,2);assert.equal(r.streams[0].events.first_open,null);assert.equal(r.streams[1].events.first_open,10);assert.ok(!JSON.stringify(r).includes('fixture-app'));
+});
+test('Android diagnostic rejects wrong package without requesting unrelated data',async()=>{
+ const r=await analytics.diagnoseAndroidTracking(async()=>({status:200,body:{dataStreams:[streamRecord(streams.android,'unrelated.app')]}}),noNetwork,diagnosticRange);assert.equal(r.status,'no_matching_stream');assert.equal(r.configuredStream,'wrong_app_or_type');
+});
+test('Android diagnostic fails closed on incomplete or forbidden catalog',async()=>{
+ for(const v of [{status:200,body:{dataStreams:[streamRecord(streams.android)],nextPageToken:'next'}},{status:403,body:{error:{message:'private'}}}]){const r=await analytics.diagnoseAndroidTracking(async()=>v,noNetwork,diagnosticRange);assert.notEqual(r.status,'report_available');assert.ok(!JSON.stringify(r).includes('private'));}
+});
+test('Android diagnostic respects privacy thresholds',async()=>{
+ let n=0;const r=await analytics.diagnoseAndroidTracking(async()=>({status:200,body:{dataStreams:[streamRecord(streams.android)]}}),async()=>{n++;return eventReport([[streams.android,'session_start',3]],{subjectToThresholding:true})},diagnosticRange);assert.equal(n,1);assert.equal(r.status,'events_limited');assert.equal(r.streams[0].events.session_start,null);
+});
+test('Android diagnostic rejects duplicate or unrelated event rows',async()=>{
+ for(const rows of [[[streams.android,'first_open',1],[streams.android,'first_open',2]],[['999','first_open',1]]]){const r=await analytics.diagnoseAndroidTracking(async()=>({status:200,body:{dataStreams:[streamRecord(streams.android)]}}),async()=>eventReport(rows),diagnosticRange);assert.equal(r.status,'events_unverified');assert.equal(r.streams[0].events.first_open,null);}
+});
+test('Android diagnostic is admin only, never calls provider for marketing role',async()=>{
+ const calls=[];const r=await createHandler(env(),async url=>{calls.push(url);if(url.endsWith('/can_test_manage_marketing'))return Response.json(true);if(url.endsWith('/is_test_admin'))return Response.json(false);throw Error('unexpected network')})(new Request(live+'/functions/v1/concierge-app-analytics-live',{method:'POST',headers:auth,body:JSON.stringify({action:'diagnose_android_tracking',range:diagnosticRange})}));assert.equal(r.status,403);assert.equal(calls.length,2);
+});

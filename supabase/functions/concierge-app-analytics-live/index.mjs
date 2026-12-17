@@ -154,6 +154,39 @@ export async function gaRangeReport(run,selected=null){
  const n=Object.keys(streams).filter(k=>out[k]).length;
  return {...out,status:n===2&&Object.values(out.quality).every(x=>x==='complete')?'report_available':n?'partial_report':combined.httpStatus?'provider_error':'unavailable',...(!n?{httpStatus:combined.httpStatus??null,reason:combined.reason??'no_verified_rows'}:{})};
 }
+// Read-only diagnostic: only verified PawApp Customer Android streams, aggregate events.
+export async function diagnoseAndroidTracking(list,run,range){
+ const eventNames=['first_open','session_start','user_engagement'];
+ const base={range,configuredStream:'unknown',streams:[]};
+ let catalog;
+ try{catalog=await list();}catch{return {...base,status:'catalog_unavailable'};}
+ if(catalog.status!==200)return {...base,status:'catalog_unavailable',httpStatus:catalog.status};
+ const items=catalog.body?.dataStreams??[];
+ if(!Array.isArray(items)||items.length>200||catalog.body?.nextPageToken)return {...base,status:'catalog_incomplete'};
+ const ids=new Set(),matching=[];let configuredStream='not_found';
+ for(const item of items){
+  const id=typeof item?.name==='string'?item.name.match(/^properties\/510440859\/dataStreams\/(\d+)$/)?.[1]:null;
+  if(!id||ids.has(id))return {...base,status:'catalog_unverified'};
+  ids.add(id);
+  const match=item.type==='ANDROID_APP_DATA_STREAM'&&item.androidAppStreamData?.packageName==='com.paw.customer'&&typeof item.androidAppStreamData.firebaseAppId==='string'&&item.androidAppStreamData.firebaseAppId.length>0;
+  if(id===streams.android)configuredStream=match?'matches':'wrong_app_or_type';
+  if(match)matching.push({id,events:Object.fromEntries(eventNames.map(k=>[k,null]))});
+ }
+ const out={range,configuredStream,streams:matching};
+ if(!matching.length)return {...out,status:'no_matching_stream'};
+ if(matching.length>20)return {...out,streams:[],status:'catalog_incomplete'};
+ try{
+  const r=await run({dateRanges:[{startDate:range.from,endDate:range.to}],dimensions:[{name:'streamId'},{name:'eventName'}],metrics:[{name:'eventCount'}],dimensionFilter:{andGroup:{expressions:[{filter:{fieldName:'streamId',inListFilter:{values:matching.map(x=>x.id)}}},{filter:{fieldName:'eventName',inListFilter:{values:eventNames}}}]}},limit:60});
+  if(r.status!==200)return {...out,status:'events_unavailable',httpStatus:r.status};
+  const b=r.body,m=b?.metadata;
+  if(m?.subjectToThresholding||m?.samplingMetadatas?.length||m?.dataLossFromOtherRow||m?.dataTruncationReasons?.length||m?.schemaRestrictionResponse?.activeMetricRestrictions?.length)return {...out,status:'events_limited'};
+  const rows=b?.rows??[];
+  if(b?.dimensionHeaders?.map(x=>x.name).join(',')!=='streamId,eventName'||b?.metricHeaders?.map(x=>x.name).join(',')!=='eventCount'||!Array.isArray(rows)||(b.rowCount??0)!==rows.length||rows.length>60)throw Error('schema');
+  const values=new Map();
+  for(const row of rows){const id=row.dimensionValues?.[0]?.value,k=row.dimensionValues?.[1]?.value,v=row.metricValues?.[0]?.value,key=id+'|'+k;if(row.dimensionValues?.length!==2||row.metricValues?.length!==1||!matching.some(x=>x.id===id)||!eventNames.includes(k)||typeof v!=='string'||!/^\d+$/.test(v)||!Number.isSafeInteger(+v)||values.has(key))throw Error('row');values.set(key,+v);}
+  return {...out,status:'report_available',streams:matching.map(x=>({id:x.id,events:Object.fromEntries(eventNames.map(k=>[k,values.get(x.id+'|'+k)??null]))}))};
+ }catch{return {...out,status:'events_unverified'};}
+}
 const project='https://faireklbtnbcvvgiyyxd.supabase.co',origin='https://bibiabdulkareem.github.io';
 const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization, apikey, x-client-info, content-type','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin'};
 const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{...headers,'Content-Type':'application/json'}});
@@ -178,12 +211,14 @@ export function createHandler(env,fetcher=fetch){
   }
   const result=await appleReadiness(read,'6474899820',fetcher,range);return {...result,stage};
  }catch{return {status:'unavailable',stage}}}
- async function ga(selected){try{
+ async function ga(selected,diagnostic=false){try{
   const value=env('PAWAPP_LIVE_GOOGLE_ANALYTICS_SERVICE_ACCOUNT_JSON');if(!value)return unavailable('configuration_required');const cfg=JSON.parse(value);if(cfg.type!=='service_account'||cfg.project_id!=='pawapp-kw'||cfg.client_email!=='pawapp-crm-analytics@pawapp-kw.iam.gserviceaccount.com'||typeof cfg.private_key!=='string')return unavailable('configuration_mismatch');
   const alg={name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},key=await crypto.subtle.importKey('pkcs8',der(cfg.private_key),alg,false,['sign']);const now=Math.floor(Date.now()/1000);
   const assertion=await jwt(key,{alg:'RS256',typ:'JWT'},{iss:cfg.client_email,scope:'https://www.googleapis.com/auth/analytics.readonly',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+300},alg);
   const tok=await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion})});if(tok.status!==200||typeof tok.body?.access_token!=='string')return {status:'token_error',httpStatus:tok.status};
-  return await gaRangeReport(query=>request('https://analyticsdata.googleapis.com/v1beta/properties/510440859:runReport',{method:'POST',headers:{Authorization:'Bearer '+tok.body.access_token,'Content-Type':'application/json'},body:JSON.stringify(query)}),selected);
+  const run=query=>request('https://analyticsdata.googleapis.com/v1beta/properties/510440859:runReport',{method:'POST',headers:{Authorization:'Bearer '+tok.body.access_token,'Content-Type':'application/json'},body:JSON.stringify(query)});
+  if(diagnostic)return await diagnoseAndroidTracking(()=>request('https://analyticsadmin.googleapis.com/v1beta/properties/510440859/dataStreams?pageSize=200',{headers:{Authorization:'Bearer '+tok.body.access_token}}),run,selected);
+  return await gaRangeReport(run,selected);
  }catch{return unavailable('unavailable')}}
  async function play(range){try{
  const value=env('PAWAPP_LIVE_GOOGLE_ANALYTICS_SERVICE_ACCOUNT_JSON');if(!value)return unavailable('configuration_required');const cfg=JSON.parse(value);if(cfg.type!=='service_account'||cfg.project_id!=='pawapp-kw'||cfg.client_email!=='pawapp-crm-analytics@pawapp-kw.iam.gserviceaccount.com'||typeof cfg.private_key!=='string')return unavailable('configuration_mismatch');
@@ -198,9 +233,10 @@ export function createHandler(env,fetcher=fetch){
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});if(req.method!=='POST')return reply({ok:false,status:'method'},405);
   const auth=req.headers.get('authorization')||'';if(!/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)||auth.length>8192)return reply({ok:false,status:'unauthorized'},401);
   try{const access=await request(project+'/rest/v1/rpc/can_test_manage_marketing',{method:'POST',headers:{Authorization:auth,apikey:env('SUPABASE_ANON_KEY'),'Content-Type':'application/json'},body:'{}'});if(access.status!==200||access.body!==true)return reply({ok:false,status:'forbidden'},403);}catch{return reply({ok:false,status:'authorization_unavailable'},503)}
-  let range=null,action=null;try{const raw=await req.text();if(raw.length>4096)throw Error('body');const body=raw?JSON.parse(raw):{};if(!body||typeof body!=='object'||Array.isArray(body))throw Error('body');if(Object.hasOwn(body,'range'))range=validateReportRange(body.range);if(Object.hasOwn(body,'action')){if(body.action!=='request_apple_history'||range!==null)throw Error('action');action=body.action;}}catch{return reply({ok:false,status:'invalid_range'},400);}
-  if(action==='request_apple_history'){
+  let range=null,action=null;try{const raw=await req.text();if(raw.length>4096)throw Error('body');const body=raw?JSON.parse(raw):{};if(!body||typeof body!=='object'||Array.isArray(body))throw Error('body');if(Object.hasOwn(body,'range'))range=validateReportRange(body.range);if(Object.hasOwn(body,'action')){if(!((body.action==='request_apple_history'&&range===null)||(body.action==='diagnose_android_tracking'&&range!==null)))throw Error('action');action=body.action;}}catch{return reply({ok:false,status:'invalid_range'},400);}
+  if(action!==null){
    try{const a=await request(project+'/rest/v1/rpc/is_test_admin',{method:'POST',headers:{Authorization:auth,apikey:env('SUPABASE_ANON_KEY'),'Content-Type':'application/json'},body:'{}'});if(a.status!==200||a.body!==true)return reply({ok:false,status:'forbidden'},403);}catch{return reply({ok:false,status:'authorization_unavailable'},503);}
+   if(action==='diagnose_android_tracking')return reply({ok:true,diagnostic:await ga(range,true)});
    return reply({ok:true,history:await apple(null,true)});
   }
   const [a,g,playResult]=await Promise.all([apple(range),ga(range),play(range)]);console.info('PAWAPP_APP_ANALYTICS_STATUS '+JSON.stringify({appleStatus:a.status,appleStage:a.stage??null,appleHttp:Number.isInteger(a.httpStatus)?a.httpStatus:null,segmentHostStatus:a.segmentHostStatus??null,appleReportDate:a.reportDate??null,appleHistoryStatus:a.historyStatus??null,appleReportedDays:a.reportedDays??null,gaStatus:g.status,gaHttp:Number.isInteger(g.httpStatus)?g.httpStatus:null,gaReason:g.reason??null,gaQuality:g.quality??null,playStatus:playResult.status,playHttp:playResult.httpStatus??null,playReports:Object.fromEntries(Object.entries(playResult.reports??{}).map(([k,v])=>[k,{status:v.status,httpStatus:v.httpStatus??null,reportedDays:v.reportedDays??null,reason:v.reason??null}]))}));return reply({ok:true,checkedAt:new Date().toISOString(),...(range?{range}:{}),apple:a,ga:g,android:playResult});

@@ -618,8 +618,7 @@
     renderMode();
 
     const { data } = await sb.auth.getSession();
-    if(staffCallback){
-      if(data?.session){setMessage(mfaText('الرابط ما يغيّر حسابج الحالي. سجلي خروج وافتحي أحدث رسالة من جديد.','This link cannot replace your current account. Sign out and reopen the newest email.'));return;}
+    if(staffCallback&&!data?.session){
       if(staffCallback.kind==='invalid'){setMessage(mfaText('رابط التفعيل أو الاستعادة غير صالح أو منتهي. اكتبي إيميلج واطلبي رسالة جديدة.','Activation or recovery link is invalid or expired. Enter your email and request a new message.'));return;}
       await window.pawOpenStaffSetup(staffCallback.kind,staffCallback);
       return;

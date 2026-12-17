@@ -12,15 +12,16 @@ with sync_playwright() as p:
         page=browser.new_page(viewport={'width':width,'height':height})
         errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
-        page.route('**/*',lambda route:route.abort())
-        page.set_content(shell)
+        fixture_url='https://staff-recovery.example.invalid/live/'
+        page.route('**/*',lambda route:route.fulfill(status=200,content_type='text/html',body=shell) if route.request.url==fixture_url else route.abort())
+        page.goto(fixture_url)
         page.evaluate("(lang)=>{document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr'}",lang)
         page.evaluate("""() => {
           window.sentKinds=[];
           window.supabase={createClient:()=>({auth:{
            getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({}),
-           resend:async x=>{if(x.type!=='signup'||x.email!=='staff@example.invalid')throw Error('unexpected activation');sentKinds.push('activation');return {data:{},error:null}},
-           resetPasswordForEmail:async x=>{if(x!=='staff@example.invalid')throw Error('unexpected recovery');sentKinds.push('recovery');return {data:{},error:null}}
+           resend:async x=>{if(x.type!=='signup'||x.email!=='staff@example.invalid'||x.options.emailRedirectTo!=='https://staff-recovery.example.invalid/live/')throw Error('unexpected activation');sentKinds.push('activation');return {data:{},error:null}},
+           resetPasswordForEmail:async (x,opts)=>{if(x!=='staff@example.invalid'||opts.redirectTo!=='https://staff-recovery.example.invalid/live/')throw Error('unexpected recovery');sentKinds.push('recovery');return {data:{},error:null}}
           }})};
         }""")
         page.add_script_tag(path=str(root/'live/staff-account-setup.js'))

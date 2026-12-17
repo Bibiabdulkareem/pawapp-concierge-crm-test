@@ -61,13 +61,13 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
  function diagnostic(r,b,redact){const safe=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{5,120}$/.test(x)&&!redact.some(v=>v&&x.includes(v))?x:null;return {httpStatus:r.status,code:Number.isInteger(b?.code)?b.code:null,requestId:safe(b?.request_id)||safe(r.headers.get("x-tt-logid")),bodyType:b===null?"non_json_or_empty":"json"};}
  const periods=new Set(["maximum","last_30d","last_90d"]);
  const reading=new Map();
- async function reportMetrics(c,period){
+ async function reportMetrics(c,period,includeCampaigns=false){
   if(!periods.has(period))return {status:"invalid_period"};
   if(!c.enabled||!c.confirmed||!c.key||!c.worker||!/^\d{5,32}$/.test(c.account||"")||! /^[A-Z]{3}$/.test(c.currency||""))return {status:"configuration_required"};
   const token=await db(c,PROJECT+"/rest/v1/rpc/pawapp_tiktok_reporting_token",{method:"POST",body:JSON.stringify({p_account:c.account})});
   if(token===null)return {status:"authorization_required"};
   if(typeof token!=="string"||!token||token.length>4096)return {status:"authorized",reportStatus:"credentials_unavailable"};
-  const pending=reading.get(period);if(pending)return pending;
+  const cacheKey=period+':'+String(includeCampaigns);const pending=reading.get(cacheKey);if(pending)return pending;
   const run=(async()=>{
    try{
     const p=await probe();if(!gate(c,env("SB_REGION"),p))return {status:"authorized",reportStatus:"egress_unverified"};
@@ -87,12 +87,13 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     }
     // Date-bounded reports require a verified account timezone. Lifetime totals
     // do not, so retrieve them first, with no dependency on account metadata.
-    let accountMeta=period==="maximum"?null:await metadata();
-    const timezone=accountMeta?.timezone;
+    let accountMeta=null;
+    // Explicit Kuwait calendar dates. TikTok interprets them in its advertiser timezone.
+    // No unavailable advertiser-info permission is required for date-bounded reports.
+    const timezone="Asia/Kuwait";
     let from=null,to=null;
     if(period==="maximum")q.set("query_lifetime","true");
     else{
-     if(typeof timezone!=="string"||!timezone)return {status:"authorized",reportStatus:"account_timezone_unverified"};
      const parts=new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(clock());
      const get=k=>Number(parts.find(x=>x.type===k)?.value);
      const midnight=Date.UTC(get("year"),get("month")-1,get("day"));
@@ -123,13 +124,44 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     if(m&&(!Number.isFinite(rawSpend)||impressions===null||clicks===null))return {status:"authorized",reportStatus:"invalid_metrics"};
     const suppliedCurrency=body?.data?.list?.[0]?.metrics?.currency;
     const reportCurrency=typeof suppliedCurrency==="string"&&/^[A-Z]{3}$/.test(suppliedCurrency)?suppliedCurrency:null;
-    if(period==="maximum"&&m&&!reportCurrency)accountMeta=await metadata();
+    if(m&&!reportCurrency)accountMeta=await metadata();
     const currency=reportCurrency&&accountMeta?.currency&&reportCurrency!==accountMeta.currency?null:reportCurrency??accountMeta?.currency??null;
     log("tiktok_currency_verification",{period,verified:currency!==null,source:currency===null?"unavailable":reportCurrency?"report":"account_metadata",currency:currency??null});
-    return {status:"connected",period,currency,currencyVerified:currency!==null,reportKind:report.kind,from,to,spend:currency?rawSpend:null,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
+    const result={status:"connected",period,currency,currencyVerified:currency!==null,reportKind:report.kind,from,to,dateBasis:period==="maximum"?"lifetime":"kuwait_calendar",spend:currency?rawSpend:null,impressions,clicks,videoViews:integer(body?.data?.list?.[0]?.metrics?.video_play_actions),hasMore:false,updatedAt:clock().toISOString()};
+    if(includeCampaigns){
+     // Keep account totals independent of campaign retrieval, including empty and partial lists.
+     result.campaignStatus="unavailable";
+     try{
+      const proof=await probe();if(!gate(c,env("SB_REGION"),proof))return result;
+      const cq=new URLSearchParams(q);
+      cq.set("data_level","AUCTION_CAMPAIGN");cq.set("dimensions",JSON.stringify(["campaign_id"]));
+      cq.set("metrics",JSON.stringify(["campaign_name","currency","spend","impressions","clicks","video_play_actions"]));
+      cq.set("page","1");cq.set("page_size","200");
+      const cr=await req(API+"report/integrated/get/?"+cq,{headers:{"Access-Token":token,Accept:"application/json"}}),cb=await cr.json().catch(()=>null);
+      const rows=cb?.data?.list,pages=cb?.data?.page_info?.total_page;
+      if(!cr.ok||cb?.code!==0||!Array.isArray(rows)||rows.length>200||!Number.isInteger(pages)||pages<0||(!rows.length&&pages>0)||(rows.length&&pages<1)){
+       log("tiktok_campaign_report",{...diagnostic(cr,cb,[token,c.key,c.worker,c.secret]),period,verified:false});return result;
+      }
+      const seen=new Set(),campaigns=[];
+      for(const row of rows){
+       const id=String(row?.dimensions?.campaign_id??""),v=row?.metrics;
+       if(!/^\d{5,32}$/.test(id)||seen.has(id)||!v||row?.dimensions?.advertiser_id!=null&&String(row.dimensions.advertiser_id)!==c.account)return result;
+       seen.add(id);
+       const cc=typeof v.currency==="string"&&/^[A-Z]{3}$/.test(v.currency)?v.currency:currency;
+       if(currency&&cc&&cc!==currency)return result;
+       const money=v.spend!=null&&/^\d+(?:\.\d+)?$/.test(String(v.spend))?Number(v.spend):NaN;
+       const im=integer(v.impressions),cl=integer(v.clicks);
+       if(!Number.isFinite(money)||im===null||cl===null)return result;
+       campaigns.push({id,name:typeof v.campaign_name==="string"&&v.campaign_name.trim()&&v.campaign_name!=="-"?v.campaign_name.slice(0,200):id,currency:cc,spend:cc?money:null,impressions:im,clicks:cl,videoViews:integer(v.video_play_actions),from,to});
+      }
+      result.campaigns=campaigns;result.campaignsHasMore=pages>1;result.campaignStatus=pages>1?"partial":"verified";
+      log("tiktok_campaign_report",{period,verified:true,count:campaigns.length,partial:result.campaignsHasMore});
+     }catch{log("tiktok_campaign_report",{period,verified:false});}
+    }
+    return result;
    }catch{return {status:"authorized",reportStatus:"unavailable"};}
   })();
-  reading.set(period,run);try{return await run;}finally{reading.delete(period);}
+  reading.set(cacheKey,run);try{return await run;}finally{reading.delete(cacheKey);}
  }
  async function exchange(c,input){
   if(!ready(c)||!UUID.test(input.state||"")||typeof input.code!=="string"||!input.code||input.code.length>2048)return {status:"blocked"};
@@ -171,7 +203,7 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
     const input=await request.json().catch(()=>null),action=input?.action;
     if(action==="internal_probe"||action==="internal_exchange"||action==="internal_metrics"){
      if(!equalSecret(request.headers.get("x-paw-worker"),c.worker)||env("SB_REGION")!==REGION)return json({status:"forbidden"},403);
-     return json(action==="internal_probe"?await probe():action==="internal_metrics"?await reportMetrics(c,input.period):await exchange(c,input));
+     return json(action==="internal_probe"?await probe():action==="internal_metrics"?await reportMetrics(c,input.period,input.includeCampaigns===true):await exchange(c,input));
     }
     const who=await identify(c,request.headers.get("Authorization"));if(!who)return json({status:"forbidden"},403);
     if(action==="metrics"){
@@ -179,7 +211,7 @@ export function createHandler(env,fetcher=fetch,clock=()=>new Date(),logger=o=>c
      const active=await db(c,PROJECT+"/rest/v1/rpc/test_marketing_oauth_session_active",{method:"POST",body:JSON.stringify({p_user_id:who.id,p_session_id:who.s})});
      if(active!==true)return json({status:"forbidden"},403);
      if((await db(c,connections+"?select=connected_at&limit=1")).length===0)return json({status:"authorization_required"});
-     try{return json(await regional(c,{action:"internal_metrics",period:input.period}));}catch{return json({status:"authorized",reportStatus:"unavailable"});}
+     try{return json(await regional(c,{action:"internal_metrics",period:input.period,includeCampaigns:input.includeCampaigns===true}));}catch{return json({status:"authorized",reportStatus:"unavailable"});}
     }
     if(action==="status"){
      const r=await db(c,connections+"?select=connected_at&limit=1");

@@ -5,6 +5,9 @@ on:
     paths:
       - "supabase/functions/concierge-app-analytics-live/**"
       - "tests/app-analytics-live-offline.mjs"
+      - "tests/app-analytics-period-browser.py"
+      - "live/app-analytics.js"
+      - "live/index.html"
       - ".github/workflows/app-analytics-live-offline.yml"
 permissions:
   contents: read
@@ -12,9 +15,13 @@ jobs:
   offline:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/app-analytics-live-20261215'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: node --test tests/app-analytics-live-offline.mjs
+      - run: node --check live/app-analytics.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/app-analytics-period-browser.py

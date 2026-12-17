@@ -17,9 +17,10 @@ with sync_playwright() as p:
         page.goto(fixture_url)
         page.evaluate("(lang)=>{document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr'}",lang)
         page.evaluate("""() => {
-          window.sentKinds=[];
+          window.sentKinds=[]; window.loginError='email_not_confirmed'; window.loginCalls=0;
           window.supabase={createClient:()=>({auth:{
            getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({}),
+           signInWithPassword:async x=>{loginCalls++;return {data:{session:null},error:{code:loginError,message:loginError==='email_not_confirmed'?'Email not confirmed':'Invalid login credentials'}}},
            resend:async x=>{if(x.type!=='signup'||x.email!=='staff@example.invalid'||x.options.emailRedirectTo!=='https://staff-recovery.example.invalid/live/')throw Error('unexpected activation');sentKinds.push('activation');return {data:{},error:null}},
            resetPasswordForEmail:async (x,opts)=>{if(x!=='staff@example.invalid'||opts.redirectTo!=='https://staff-recovery.example.invalid/live/')throw Error('unexpected recovery');sentKinds.push('recovery');return {data:{},error:null}}
           }})};
@@ -49,6 +50,21 @@ with sync_playwright() as p:
         panel.get_by_role('button',name='رجوع إلى تسجيل الدخول' if lang=='ar' else 'Back to sign in').click()
         expect(page.locator('#authPrimaryBtn')).to_be_visible()
         assert page.evaluate("!window.PAWAPP_AUTH")
+        # Existing unconfirmed login automatically requests confirmation (no signup).
+        page.locator('#authPassword').fill('FixturePassword!2026')
+        page.locator('#authPrimaryBtn').click()
+        expect(panel).to_be_visible()
+        expect(panel.get_by_role('status')).to_contain_text('تم طلب إرسال الإيميل' if lang=='ar' else 'Email requested')
+        assert page.evaluate('loginCalls')==1
+        assert page.evaluate('sentKinds')==['activation','recovery','activation']
+        assert page.locator('#authPassword').input_value()==''
+        panel.get_by_role('button',name='رجوع إلى تسجيل الدخول' if lang=='ar' else 'Back to sign in').click()
+        # Incorrect credentials must not send mail automatically.
+        page.evaluate("loginError='invalid_credentials'")
+        page.locator('#authPassword').fill('FixturePassword!2026')
+        page.locator('#authPrimaryBtn').click()
+        expect(page.locator('#authMessage')).to_contain_text('الباسورد')
+        assert page.evaluate('sentKinds')==['activation','recovery','activation']
         assert not errors,errors
         print('PASS recovery panel open and return:',lang,width)
         page.close()

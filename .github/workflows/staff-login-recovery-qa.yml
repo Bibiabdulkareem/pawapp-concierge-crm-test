@@ -16,3 +16,6 @@ jobs:
       - run: node tests/staff-account-setup.cjs
       - run: node --check live/auth.js
       - run: node --check live/staff-account-setup.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/staff-recovery-panel.py

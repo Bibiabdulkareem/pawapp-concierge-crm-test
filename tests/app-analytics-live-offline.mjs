@@ -102,3 +102,62 @@ test('Selected range rejects invalid dates before any provider query',async()=>{
  const r=await createHandler(env(),async url=>{assert.equal(url,live+'/rest/v1/rpc/can_test_manage_marketing');return Response.json(true)})(new Request(live+'/functions/v1/concierge-app-analytics-live',{method:'POST',headers:auth,body:JSON.stringify({range:{from:'2026-02-30',to:'2026-03-01'}})}));
  assert.equal(r.status,400);
 });
+
+import * as analytics from '../supabase/functions/concierge-app-analytics-live/index.mjs';
+import * as appleReader from '../supabase/functions/concierge-app-analytics-live/store-readers.mjs';
+import {createHash} from 'node:crypto';
+const selectedAnnual={from:'2026-01-01',to:'2026-12-16'};
+test('GA annual fallback requests the full selected interval independently for each stream, without adding monthly users',async()=>{
+ const calls=[];
+ const result=await analytics.gaRangeReport(async query=>{
+  calls.push(query);
+  assert.deepEqual(query.dateRanges,[{startDate:selectedAnnual.from,endDate:selectedAnnual.to}]);
+  const ids=query.dimensionFilter.filter.inListFilter.values;
+  if(ids.length===2)return {status:200,body:{...ga,metadata:{subjectToThresholding:true}}};
+  const row={...ga.rows[0],dimensionValues:[{value:ids[0]}]};
+  return {status:200,body:{...ga,rows:[row],metadata:{timeZone:'Etc/GMT-2'}}};
+ },selectedAnnual);
+ assert.equal(calls.length,3);assert.equal(result.status,'report_available');
+ assert.equal(result.ios.activeUsers,5);assert.equal(result.android.activeUsers,5);
+ assert.equal(result.quality.ios,'complete');assert.equal(result.quality.android,'complete');
+});
+test('GA keeps source sampling explicit; never reconstructs a suppressed missing stream',async()=>{
+ const r=await analytics.gaRangeReport(async query=>{
+  const ids=query.dimensionFilter.filter.inListFilter.values;
+  return {status:200,body:{...ga,rows:ids.includes(streams.ios)?ga.rows:[],rowCount:ids.includes(streams.ios)?1:0,metadata:{samplingMetadatas:[{samplesReadCount:'500',samplingSpaceSize:'1000'}],subjectToThresholding:true,timeZone:'Etc/GMT-2'}}};
+ },selectedAnnual);
+ assert.equal(r.status,'partial_report');assert.equal(r.ios.activeUsers,5);assert.equal(r.android,null);assert.equal(r.quality.ios,'sampled_thresholded');
+});
+test('Play recognizes UTF-16 little-endian legacy store files without a byte-order mark',()=>{
+ const csv='Date,Package name,Country / region,Store listing acquisitions,Store listing visitors,Store listing conversion rate\n2026-11-03,com.paw.customer,KW,4,10,0.4\n';
+ const r=parsePlay(new Uint8Array(Buffer.from(csv,'utf16le')),'2026-11','store_performance');
+ assert.equal(r.counts['Store listing acquisitions'],4);assert.equal(r.counts['Store listing visitors'],10);
+});
+test('Play never substitutes click counts for acquisitions',()=>{
+ const csv='Date,Package name,Country,Store listing clicks,Store listing visitors\n2026-11-03,com.paw.customer,KW,8,10\n';
+ const r=parsePlay(bytes(csv),'2026-11','store_performance');
+ assert.equal(r.counts['Store listing visitors'],10);assert.equal(r.counts['Store listing acquisitions'],undefined);
+});
+test('Apple historical report reads complete calendar-month partitions but excludes out-of-range or not-finalized months',async()=>{
+ const rows='Date\tApp Apple Identifier\tDownload Type\tCounts\n2026-10-01\t6474899820\tFirst-time download\t30\n2026-11-01\t6474899820\tFirst-time download\t20\n2026-11-01\t6474899820\tRedownload\t3\n2026-12-01\t6474899820\tFirst-time download\t7\n';
+ const zip=gzipSync(rows),seg={status:200,body:{data:[{id:'fixture-segment',attributes:{url:'https://fixture.invalid/report.gz',sizeInBytes:zip.length,checksum:createHash('md5').update(zip).digest('hex')}}]}};
+ const r=await appleReader.readAppleCounts({instances:[{id:'fixture-instance',attributes:{granularity:'MONTHLY',processingDate:'2026-12-06'}}],appId:'6474899820',segments:seg,fetcher:async()=>new Response(zip),approvedHosts:['fixture.invalid'],partitionRange:{from:'2026-11-01',to:'2026-12-16'},granularity:'MONTHLY'});
+ assert.equal(r.status,'counts_available');assert.equal(r.partitions.length,1);assert.equal(r.partitions[0].from,'2026-11-01');assert.equal(r.partitions[0].to,'2026-11-30');assert.equal(r.partitions[0].totalDownloads,23);
+});
+test('Apple aggregate chooses latest complete partition and never double counts monthly and overlapping daily data',()=>{
+ const p=(from,to,processingDate,firstTimeDownloads)=>({from,to,processingDate,firstTimeDownloads,redownloads:0,totalDownloads:firstTimeDownloads});
+ const r=analytics.summarizeApplePartitions([p('2026-11-01','2026-11-30','2026-12-05',20),p('2026-11-01','2026-11-30','2026-12-07',24),p('2026-11-15','2026-11-15','2026-11-17',10),p('2026-12-01','2026-12-01','2026-12-03',3)],{from:'2026-11-01',to:'2026-12-02'});
+ assert.equal(r.totalDownloads,27);assert.equal(r.reportedDays,31);assert.equal(r.expectedDays,32);assert.equal(r.coverage,'partial');
+});
+test('Apple history request uses one fixed app identity and never requests a duplicate',async()=>{
+ let writes=0;
+ const read=async()=>({status:200,body:{data:[{id:'existing',attributes:{accessType:'ONE_TIME_SNAPSHOT'}}]}});
+ const write=async()=>{writes++;throw Error('duplicate')};
+ assert.equal((await analytics.requestAppleHistory(read,write,'6474899820')).status,'snapshot_exists');assert.equal(writes,0);
+ const created=await analytics.requestAppleHistory(async()=>({status:200,body:{data:[]}}),async body=>{writes++;assert.equal(body.data.attributes.accessType,'ONE_TIME_SNAPSHOT');assert.equal(body.data.relationships.app.data.id,'6474899820');return {status:201,body:{data:{id:'new',attributes:{accessType:'ONE_TIME_SNAPSHOT'}}}};},'6474899820');
+ assert.equal(created.status,'snapshot_requested');assert.equal(writes,1);
+});
+test('Apple history action is server-side admin gated and never starts a provider request for marketing-only sessions',async()=>{
+ const calls=[];const r=await createHandler(env(),async url=>{calls.push(url);if(url.endsWith('/can_test_manage_marketing'))return Response.json(true);if(url.endsWith('/is_test_admin'))return Response.json(false);throw Error('unexpected provider call')})(new Request(live+'/functions/v1/concierge-app-analytics-live',{method:'POST',headers:auth,body:JSON.stringify({action:'request_apple_history'})}));
+ assert.equal(r.status,403);assert.equal(calls.length,2);
+});

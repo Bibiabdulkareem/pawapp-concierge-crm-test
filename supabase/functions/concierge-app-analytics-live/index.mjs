@@ -100,9 +100,29 @@ export async function readPlayReports(fetcher,token,now=new Date()){
  const specs=[['installs','country'],['store_performance','country'],['crashes','app_version'],['ratings','country']];
  const pairs=await Promise.all(specs.map(async([kind,dim])=>{let stage='metadata_request_failed';try{
  const name='stats/'+kind+'/'+kind+'_com.paw.customer_'+stamp+'_'+dim+'.csv',url=base+encodeURIComponent(name),init={headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(10000)};
- const meta=await fetcher(url+'?fields=name,size,generation',init);if(meta.status!==200)return [kind,await storageError(meta)];stage='metadata_decode_failed';const m=await meta.json();if(m.name!==name||!/^\d+$/.test(m.size)||!/^\d+$/.test(m.generation)||+m.size<1||+m.size>8388608)return [kind,{status:'invalid_metadata'}];
+ const meta=await fetcher(url+'?fields=name,size,generation,contentEncoding',init);if(meta.status!==200)return [kind,await storageError(meta)];stage='metadata_decode_failed';const m=await meta.json();if(m.name!==name||!/^\d+$/.test(m.size)||!/^\d+$/.test(m.generation)||+m.size<1||+m.size>8388608)return [kind,{status:'invalid_metadata'}];
  if(kind==='crashes'||kind==='ratings')return [kind,{status:'file_available'}];
- stage='media_request_failed';const res=await fetcher(url.replace('https://storage.googleapis.com/storage/v1/','https://storage.googleapis.com/download/storage/v1/')+'?alt=media&generation='+m.generation,{...init,signal:AbortSignal.timeout(12000)});if(res.status!==200)return [kind,await storageError(res)];stage='media_read_failed';if(!res.body)throw Error('body');const reader=res.body.getReader(),parts=[];let size=0;try{while(true){const x=await reader.read();if(x.done)break;size+=x.value.length;if(size>8388608){stage='media_size_limit';await reader.cancel();throw Error('size');}parts.push(x.value);}}finally{reader.releaseLock();}if(size!==+m.size){stage='media_size_mismatch';throw Error('size');}const bytes=new Uint8Array(size);let off=0;for(const part of parts){bytes.set(part,off);off+=part.length;}stage='csv_parse_failed';return [kind,parsePlay(bytes,month,kind)];
+ stage='media_request_failed';const res=await fetcher(url.replace('https://storage.googleapis.com/storage/v1/','https://storage.googleapis.com/download/storage/v1/')+'?alt=media&generation='+m.generation,{...init,signal:AbortSignal.timeout(12000)});if(res.status!==200)return [kind,await storageError(res)];stage='media_read_failed';if(!res.body)throw Error('body');const reader=res.body.getReader(),parts=[];let size=0;try{while(true){const x=await reader.read();if(x.done)break;size+=x.value.length;if(size>8388608){stage='media_size_limit';await reader.cancel();throw Error('size');}parts.push(x.value);}}finally{reader.releaseLock();}const bytes=new Uint8Array(size);let off=0;for(const part of parts){bytes.set(part,off);off+=part.length;}
+ const encoding=String(m.contentEncoding??'').trim().toLowerCase(),storedEncoding=res.headers.get('x-goog-stored-content-encoding'),storedSize=res.headers.get('x-goog-stored-content-length'),generation=res.headers.get('x-goog-generation');
+ stage='media_size_mismatch';
+ if(res.headers.has('content-range')||(generation!==null&&generation!==m.generation)||(storedSize!==null&&(!/^\d+$/.test(storedSize)||Number(storedSize)!==Number(m.size)))||(storedEncoding!==null&&encoding==='gzip'&&storedEncoding.toLowerCase()!=='gzip'))throw Error('storage evidence');
+ let reportBytes=bytes;
+ const gzip=bytes[0]===31&&bytes[1]===139;
+ if(encoding==='gzip'){
+   if(gzip){
+     if(size!==Number(m.size))throw Error('compressed size');
+     stage='media_decompression_failed';
+     const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+     const decoder=stream.getReader(),decoded=[];let total=0;
+     try{while(true){const item=await decoder.read();if(item.done)break;total+=item.value.length;if(total>8388608){stage='media_size_limit';await decoder.cancel();throw Error('size');}decoded.push(item.value);}}finally{decoder.releaseLock();}
+     reportBytes=new Uint8Array(total);let offset=0;for(const part of decoded){reportBytes.set(part,offset);offset+=part.length;}
+   }else if(size!==Number(m.size)){
+     // Cloud Storage can serve a decoded representation. Require matching stored size
+     // and encoding evidence rather than comparing compressed and uncompressed sizes.
+     if(storedEncoding?.toLowerCase()!=='gzip'||storedSize===null||Number(storedSize)!==Number(m.size))throw Error('unverified transcoding');
+   }
+ }else if(size!==Number(m.size)||gzip||(encoding&&encoding!=='identity'))throw Error('size');
+ stage='csv_parse_failed';return [kind,parsePlay(reportBytes,month,kind)];
  }catch(e){const allowed=new Set(['csv','header','schema','identity','date','duplicate','count']);const reason=stage==='csv_parse_failed'&&allowed.has(e?.message)?'csv_'+e.message:stage;return [kind,{status:'unavailable',reason}];}}));
  const reports=Object.fromEntries(pairs),n=['installs','store_performance'].filter(k=>reports[k].status==='report_available').length;return {status:n===2?'report_available':n?'partial_report':'provider_error',month,reports};
 }

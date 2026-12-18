@@ -1,0 +1,27 @@
+name: Concierge performance browser regression
+on:
+  push:
+    branches: ["qa/finance-performance-20261218"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/finance-performance-20261218'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Immutable baseline
+        run: |
+          mkdir -p "$RUNNER_TEMP/paw-perf-baseline"
+          git archive 625ca1a9e1c1e4cec46a437107212542725d12b3 live | tar -x -C "$RUNNER_TEMP/paw-perf-baseline"
+          echo "QA_BASELINE=$RUNNER_TEMP/paw-perf-baseline/live" >> "$GITHUB_ENV"
+      - name: Browser dependency
+        run: |
+          pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Test browser screens offline
+        run: python tests/finance-performance-browser.py

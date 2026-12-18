@@ -82,7 +82,7 @@
    wait(){return Math.max(0,Math.ceil((nextSend-clock())/1000));}
   };
  }
- function mount({panel,proof,email,language='ar',onDone,onExit,initialMode='code',callback=null,redirect}){
+ function mount({panel,proof,email,language='ar',onDone,onExit,initialMode='code',callback=null,autoSend=false,redirect}){
   const tr=(ar,en)=>language==='en'?en:ar;
   const flow=controller(proof);let busy=false,closed=false,stage='send',method=initialMode,timer;
   panel.replaceChildren();
@@ -108,7 +108,8 @@
   const selector=add('div','');
   const methods=[['activation',tr('إعادة إرسال إيميل التفعيل','Resend activation email')],['recovery',tr('نسيت كلمة المرور','Reset password')],['code',tr('التحقق بالكود','Verify with email code')]];
   const choice=methods.map(([k,label])=>{const b=makeButton(label,()=>{if(busy||flow.wait()>0||stage!=='send')return;method=k;status.textContent='';update();},selector);b.dataset.method=k;return b;});
-  const send=makeButton(tr('إرسال رمز إلى البريد','Send email code'),()=>run(async()=>{if(await flow.request(email,method,redirect)){stage='verify';status.textContent=method==='code'?tr('تم طلب إرسال الرمز. افتحي بريدج واكتبي الرمز.','Code requested. Check your email and enter the code.'):tr('تم طلب إرسال الإيميل. افتحي أحدث رسالة واستخدمي الرابط، أو أدخلي الرمز إذا كانت الرسالة تحتوي عليه. إذا لم تصل الرسالة تحققي من البريد غير المرغوب فيه.','Email requested. Open the newest message and follow the link, or enter the code if supplied. Check spam if it does not arrive.');}else fail();}));
+  const requestMail=()=>run(async()=>{if(await flow.request(email,method,redirect)){stage='verify';status.textContent=method==='code'?tr('تم طلب إرسال الرمز. افتحي بريدج واكتبي الرمز.','Code requested. Check your email and enter the code.'):tr('تم طلب إرسال الإيميل. افتحي أحدث رسالة واستخدمي الرابط، أو أدخلي الرمز إذا كانت الرسالة تحتوي عليه. إذا لم تصل الرسالة تحققي من البريد غير المرغوب فيه.','Email requested. Open the newest message and follow the link, or enter the code if supplied. Check spam if it does not arrive.');}else fail();});
+  const send=makeButton(tr('إرسال رمز إلى البريد','Send email code'),requestMail);
   const exit=makeButton(tr('رجوع إلى تسجيل الدخول','Back to sign in'),()=>run(async()=>{await flow.cancel();stop();onExit();}));
   const fail=()=>{status.textContent=tr('تعذر إكمال التحقق. تأكدي من الرمز والإيميل أو حاولي بعد انتهاء مدة إعادة الإرسال.','Verification could not be completed. Check the email and code or retry after the resend interval.');};
   function update(){
@@ -131,6 +132,7 @@
   passForm.onsubmit=e=>{e.preventDefault();run(async()=>{if(await flow.setPassword(pass.value,confirm.value))done(tr('تم حفظ الباسورد. سجلي الدخول بالطريقة المعتادة.','Password saved. Sign in normally.'));else status.textContent=tr('تأكدي من شروط كلمة المرور وتطابقها، أو أعيدي التحقق.','Check password requirements and confirmation, or verify again.');pass.value='';confirm.value='';});};
   for(const input of [code,pass,confirm])input.style.cssText='width:100%;box-sizing:border-box;margin:8px 0;padding:12px';
   timer=setInterval(update,1000);update();
+  if(autoSend&&method==='activation'&&!callback&&validEmail(email))void requestMail();
   if(callback){
    // The callback is never processed by the primary CRM client.
    method=callback.kind;stage='callback';send.hidden=true;selector.style.display='none';

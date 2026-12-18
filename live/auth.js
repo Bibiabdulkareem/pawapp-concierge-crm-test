@@ -289,7 +289,7 @@
   }
 
   let openingStaffSetup=false;
-  window.pawOpenStaffSetup=async function(initialMode='code',callback=null){
+  window.pawOpenStaffSetup=async function(initialMode='code',callback=null,autoSend=false){
     if(authBusy||appLoaded||mfaPending||openingStaffSetup||!window.PawStaffAccountSetup)return;
     openingStaffSetup=true;
     try{
@@ -305,7 +305,7 @@
     const panel=document.createElement('section');panel.id='pawStaffSetup';card.append(panel);
     const proof=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'paw-live-staff-account-setup'}});
     const back=message=>{panel.remove();for(const {child,hidden,display,priority} of children){child.hidden=hidden;if(display)child.style.setProperty('display',display,priority);else child.style.removeProperty('display');}mfaPending=false;mode='login';renderMode();if(message)setMessage(message,true);};
-    window.PawStaffAccountSetup.mount({panel,proof,email:callback?'':email,language:document.documentElement.lang,onDone:back,onExit:()=>back(''),initialMode,callback,redirect:location.origin+location.pathname});
+    window.PawStaffAccountSetup.mount({panel,proof,email:callback?'':email,language:document.documentElement.lang,onDone:back,onExit:()=>back(''),initialMode,callback,autoSend,redirect:location.origin+location.pathname});
     }catch{setMessage(mfaText('تعذر فتح استعادة الحساب. حدثي الصفحة وحاولي مرة ثانية.','Account recovery unavailable. Refresh and try again.'));}
     finally{openingStaffSetup=false;}
   };
@@ -316,6 +316,8 @@
   };
 
   window.pawAuthSubmit = async function() {
+    if(authBusy||mfaPending||openingStaffSetup)return;
+    let needsActivation=false;
     const email = (el('authEmail')?.value || '').trim().toLowerCase();
     const password = el('authPassword')?.value || '';
 
@@ -358,10 +360,11 @@
       }
     } catch (err) {
       const msg = String(err?.message || '');
-      if (msg.includes('Invalid login credentials')) {
-        setMessage('الإيميل أو الباسورد غير صحيح.');
-      } else if (msg.includes('Email not confirmed')) {
-        setMessage(mfaText('الإيميل غير مؤكد. اختاري تأكيد البريد أو إعداد كلمة المرور أدناه.','Email not confirmed. Select Confirm email or set password below.'));
+      if (err?.code==='email_not_confirmed'||msg.toLowerCase().includes('email not confirmed')) {
+        if(mode==='login')needsActivation=true;
+        else setMessage(mfaText('البريد غير مؤكد. اختاري إعادة إرسال إيميل التفعيل.','Email not confirmed. Resend the activation email.'));
+      } else if (err?.code==='invalid_credentials'||msg.includes('Invalid login credentials')) {
+        setMessage('الإيميل أو الباسورد غير صحيح. إذا نسيتي الباسورد اختاري نسيت كلمة المرور.');
       } else if (msg.includes('User already registered')) {
         setMessage('هذا الإيميل مفعّل من قبل. اختاري "عندي حساب بالفعل".');
       } else {
@@ -370,6 +373,7 @@
     } finally {
       setBusy(false);
     }
+    if(needsActivation)await window.pawOpenStaffSetup('activation',null,true);
   };
 
 

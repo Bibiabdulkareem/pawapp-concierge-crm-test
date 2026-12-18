@@ -29,7 +29,7 @@ def run(browser,source,role,width):
  f.state['as_of']='2026-12-18T18:00:00Z'
  f.access.update(id='qa-access',auth_user_id='qa-user',employee_id='e1')
  ctx=browser.new_context(viewport={'width':width,'height':844},timezone_id='Asia/Kuwait',service_workers='block')
- errors=[];unexpected=[];dialogs=[]
+ errors=[];unexpected=[];dialogs=[];legacy_reads=[]
  def route(r):
   req=r.request;u=urlparse(req.url)
   if 'supabase-js' in u.path:
@@ -48,6 +48,7 @@ def run(browser,source,role,width):
    if p.is_relative_to(source.resolve()) and p.is_file():r.fulfill(path=str(p));return
    r.fulfill(status=404,body='Missing fixture asset');return
   if u.path.startswith('/rest/v1/') and req.method=='GET':
+   legacy_reads.append(u.path)
    r.fulfill(json=f.state.get(u.path.split('/')[-1].removeprefix('test_'),[]));return
   if req.resource_type=='script':r.fulfill(body='',content_type='application/javascript')
   else:r.fulfill(status=200,body='',content_type='text/plain')
@@ -66,6 +67,12 @@ def run(browser,source,role,width):
   for key,val in [('Total','135.000'),('Share','17.000'),('ProviderShare','118.000')]:
    expect(page.locator('#finDash'+key)).to_have_text(re.compile('^'+re.escape(val)+r'\s'))
   def reads():return sum(n=='test_finance_snapshot' for n,_ in f.calls)
+  boot_legacy_reads=len(legacy_reads);boot_snapshot_reads=reads()
+  page.evaluate("showPage('marketing')")
+  expect(page.locator('#marketing')).to_have_class(re.compile(r'\bactive\b'))
+  marketing_visible=page.locator('#pmBody h1').count()==1 and page.locator('#pmBody h1').is_visible()
+  page.evaluate("showPage('dashboard')")
+  expect(page.locator('#staffList')).to_contain_text('QA Operator')
   before=reads();start=time.perf_counter()
   for id in ['cases','providers','followups','smartcalendar','reports','dashboard']:
    page.evaluate('(id)=>window.showPage(id)',id)
@@ -100,7 +107,7 @@ def run(browser,source,role,width):
    assert not any(n=='test_finance_action' for n,_ in f.calls)
   assert not unexpected,unexpected
   assert not errors,errors
-  return dict(role=role,width=width,boot_ms=boot_ms,navigation_ms=elapsed,navigation_snapshot_reads=count)
+  return dict(role=role,width=width,boot_ms=boot_ms,navigation_ms=elapsed,navigation_snapshot_reads=count,boot_legacy_reads=boot_legacy_reads,boot_snapshot_reads=boot_snapshot_reads,marketing_visible=marketing_visible)
  except Exception:
   print('FIXTURE DIAGNOSTICS',json.dumps({'role':role,'errors':errors,'unexpected':unexpected,'dialogs':dialogs,'calls':[n for n,_ in f.calls]}),flush=True)
   raise
@@ -111,8 +118,9 @@ with sync_playwright() as p:
   old=run(browser,BASE,role,width)
   new=run(browser,ROOT/'live',role,width)
   print('BASELINE',json.dumps(old),flush=True);print('CANDIDATE',json.dumps(new),flush=True)
-  assert old['navigation_snapshot_reads']>=5,old
-  assert new['navigation_snapshot_reads']<old['navigation_snapshot_reads'],new
+  assert new['marketing_visible'], 'Marketing body remains blank on a fresh cached navigation: '+str(new)
+  assert new['boot_legacy_reads']==0 and new['boot_snapshot_reads']==1, 'Startup still fetches redundant legacy data: '+str(new)
+  assert new['navigation_snapshot_reads']==0,new
   print('PASS navigation, totals, explicit refresh, role and payment',role,flush=True)
  browser.close()
 print('PASS offline browser comparison',flush=True)

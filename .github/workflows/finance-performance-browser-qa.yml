@@ -17,7 +17,7 @@ jobs:
       - name: Immutable baseline
         run: |
           mkdir -p "$RUNNER_TEMP/paw-perf-baseline"
-          git archive 625ca1a9e1c1e4cec46a437107212542725d12b3 live | tar -x -C "$RUNNER_TEMP/paw-perf-baseline"
+          git archive 606f77b9dd69f4c9588b1dabaad37742256cca64 live | tar -x -C "$RUNNER_TEMP/paw-perf-baseline"
           echo "QA_BASELINE=$RUNNER_TEMP/paw-perf-baseline/live" >> "$GITHUB_ENV"
       - name: Browser dependency
         run: |

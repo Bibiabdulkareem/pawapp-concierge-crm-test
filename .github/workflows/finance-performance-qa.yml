@@ -1,0 +1,17 @@
+name: Concierge isolated performance QA
+on:
+  push:
+    branches: ["qa/finance-performance-20261218"]
+permissions:
+  contents: read
+jobs:
+  performance:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/finance-performance-20261218'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check live/finance-ui.js && node --check live/finance-entry.js
+      - run: node tests/finance-performance.cjs

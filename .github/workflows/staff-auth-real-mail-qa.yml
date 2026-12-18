@@ -1,0 +1,61 @@
+name: Staff real Auth and SMTP sandbox QA
+on:
+  push:
+    branches: ["qa/staff-login-recovery-20261217"]
+permissions:
+  contents: read
+jobs:
+  auth-mail:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/staff-login-recovery-20261217'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Start isolated Auth and inbox
+        run: |
+          set -euo pipefail
+          JWT_SECRET="$(openssl rand -hex 48)"
+          DB_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$JWT_SECRET"
+          echo "::add-mask::$DB_PASSWORD"
+          echo "QA_JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"
+          docker network create paw-auth-qa
+          docker run -d --name qa-db --network paw-auth-qa -e POSTGRES_PASSWORD="$DB_PASSWORD" postgres:15.15 >/dev/null
+          for i in $(seq 1 60); do
+            if docker exec qa-db pg_isready -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec qa-db psql -v ON_ERROR_STOP=1 -U postgres -c 'CREATE SCHEMA IF NOT EXISTS auth;' >/dev/null
+          docker run -d --name qa-mail --network paw-auth-qa -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1 >/dev/null
+          docker run -d --name qa-auth --network paw-auth-qa -p 127.0.0.1:9999:9999 \
+            -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e API_EXTERNAL_URL=http://127.0.0.1:9999 \
+            -e GOTRUE_DB_DRIVER=postgres -e "GOTRUE_DB_DATABASE_URL=postgres://postgres:$DB_PASSWORD@qa-db:5432/postgres?sslmode=disable&search_path=auth" \
+            -e GOTRUE_DB_NAMESPACE=auth -e "GOTRUE_JWT_SECRET=$JWT_SECRET" -e GOTRUE_JWT_ADMIN_ROLES=service_role \
+            -e GOTRUE_JWT_AUD=authenticated -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated -e GOTRUE_JWT_EXP=3600 \
+            -e GOTRUE_SITE_URL=https://staff-recovery.example.invalid/live/ -e GOTRUE_URI_ALLOW_LIST=https://staff-recovery.example.invalid/live/ \
+            -e GOTRUE_DISABLE_SIGNUP=false -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false \
+            -e GOTRUE_SMTP_HOST=qa-mail -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=fixture@example.com -e GOTRUE_SMTP_SENDER_NAME=PawQA \
+            -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify -e GOTRUE_MAILER_URLPATHS_RECOVERY=/verify \
+            -e GOTRUE_MAILER_URLPATHS_INVITE=/verify -e GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE=/verify \
+            -e GOTRUE_SMTP_MAX_FREQUENCY=1s supabase/gotrue:v2.199.0 >/dev/null
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:9999/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:8025/api/v1/messages >/dev/null 2>&1; then
+              echo "Local Auth and SMTP inbox healthy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Local Auth or SMTP failed readiness"; docker ps -a --format '{{.Names}} {{.Status}}'; exit 1
+      - name: Install pinned test SDK
+        run: |
+          npm install --prefix "$RUNNER_TEMP/paw-auth-sdk" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund @supabase/supabase-js@2.120.1
+          echo "QA_SDK_DIR=$RUNNER_TEMP/paw-auth-sdk" >> "$GITHUB_ENV"
+      - name: Exercise actual confirmation and recovery emails
+        run: node tests/staff-auth-real-mail.cjs
+      - name: Remove isolated services
+        if: always()
+        run: |
+          docker rm -f qa-auth qa-mail qa-db 2>/dev/null || true
+          docker network rm paw-auth-qa 2>/dev/null || true

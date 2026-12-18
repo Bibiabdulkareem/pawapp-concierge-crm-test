@@ -37,8 +37,10 @@
     try{await script('social-platforms.js?v=20261217-d1ee53c');}catch(e){console.warn('Optional platform insights unavailable',e);}
     try{await script('whatsapp-inbox.js?v=20261204-1');}catch(e){console.warn('Optional inbox module unavailable',e);}
     try{await script('marketing-ui.js?v=20261209-campaign1');}catch(e){console.warn('Optional marketing module unavailable',e);}
-    await window.loadData();
+    // Finance install owns the initial snapshot; legacy initializers are skipped.
     await window.PawFinanceInstall();
+    if(typeof window.renderStaff==='function')window.renderStaff();
+    window.pawCheckInitialFollowups?.();
     await script('customer-phone-lookup.js?v=20261125-i18n3');
     window.PAW_FINANCE_VERSION='3.4';
     overlay.remove();

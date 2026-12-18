@@ -1695,6 +1695,8 @@ window.openProviderCRM=async function(id){
  renderProvider();
 };window.providerCases=window.openProviderCRM;
 window.showPage=async function(id){if(id==='admin'&&!window.pawIsAdmin()){toast('Admin only');return;}await legacyShowPage(id);
+ // Render the existing marketing model immediately, even on a cached navigation.
+ if(id==='marketing')window.PawMarketingOpen?.();
  if(['dashboard','providers','followups','cases','providerdetail','marketing','smartcalendar','admin','reports'].includes(id)){
    try{await refreshForNavigation();}catch(e){console.warn('Finance snapshot refresh failed',e);toast('تعذر تحديث الحسابات — جربي تحديث الصفحة');}
  }

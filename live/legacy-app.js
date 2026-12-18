@@ -277,4 +277,5 @@ async function saveSettlement(){
 function renderAll(){renderDashboard();renderProviders();renderStaff();renderCases();fillProviders();fillStaff()}
 document.getElementById('cDate').value=new Date().toISOString().slice(0,10);
 togglePaymentPlan();
-loadData();
+// Keep standalone behavior, but never duplicate the coordinated finance boot.
+if(!window.__pawFinanceBoot)loadData();

@@ -3286,15 +3286,15 @@ window.sourceLabel = function(src){
     };
 
 
-(async()=>{
-      try{
-        await loadData();
-      }catch(e){
-        console.error('initial live load failed',e);
-      }
-      renderAll();
-      checkFollowupAlerts(false);
-    })();
+// The finance boot orchestrator loads the authoritative snapshot once.
+    window.pawCheckInitialFollowups=()=>checkFollowupAlerts(false);
+    if(!window.__pawFinanceBoot){
+      (async()=>{
+        try{await loadData();}catch(e){console.error('initial live load failed',e);}
+        renderAll();
+        checkFollowupAlerts(false);
+      })();
+    }
   };
   document.head.appendChild(script);
 })();

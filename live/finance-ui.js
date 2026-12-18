@@ -121,7 +121,28 @@ function requestFor(key,payload){const signature=JSON.stringify(payload);const o
 async function rpc(name,args={}){if(!name.startsWith('test_finance_'))throw Error('LIVE finance calls only');const {data,error}=await window.PAWAPP_AUTH.client.rpc(name,args);if(error)throw Error(error.message||'تعذر حفظ العملية');return data;}
 function message(error){const text=String(error?.message||error);const rules=[['Case changed','الحالة تعدلت من جهاز آخر. أغلقيها وافتحيها من جديد قبل الحفظ.'],['Paid service price/provider','الخدمة فيها دفعات مسجلة؛ لا نغيّر سعرها أو مقدمها بدون تصحيح موثق.'],['Paid transport price/provider','النقل فيه دفعات مسجلة؛ لا نغيّر سعره أو الشركة بدون تصحيح موثق.'],['Cannot change received payment','المبلغ مسجل كمستلم. لا يمكن تحويله إلى غير مدفوع بدون تصحيح موثق.'],['Cannot change a paid transaction recipient','لا يمكن تغيير مستلم دفعة مسجلة بدون مراجعة.'],['Cannot clear recorded commission','العمولة مستلمة ومسجلة؛ لا يمكن مسح استلامها.'],['Choose payment recipient','اختاري جهة استلام دفعة العميل.'],['No permission','ما عندج صلاحية لتعديل الحسابات.'],['Invalid amount','المبلغ غير صحيح أو أكبر من المتبقي.']];return rules.find(r=>text.includes(r[0]))?.[1]||text;}
 function hydrate(){if(!snapshot)return;db.staff=snapshot.employees||[];db.providers=(snapshot.providers||[]).map(p=>({...p,type:p.provider_type,feeType:p.default_fee_type||'percent',feeValue:Number(p.default_fee_value||0),services:(snapshot.services||[]).filter(s=>String(s.provider_id)===String(p.id)).map(s=>s.name)}));db.cases=snapshot.cases.map(c=>({...c,providerId:c.provider_id,service:c.service_name,amount:Number(c.total_amount),staff:db.staff.find(e=>String(e.id)===String(c.employee_id))?.name||'',providerPaid:Number(c.main_provider_paid||0),clientPaidAmount:Number(c.main_paid_recorded||0),schedule:[]}));db.followups=snapshot.followups||[];}
-async function refresh(){const previous=loading;const job=(async()=>{if(previous){try{await previous}catch(e){}}const next=await rpc('test_finance_snapshot');const projected=F.project(next);await loadSeptemberReviews();await loadPeriodSettlements();await loadRecordedPayments();await loadMonthlyTargets();await epLoadTargets();snapshot=next;model=projected;hydrate();render();return next;})();loading=job;try{return await job}finally{if(loading===job)loading=null}}
+async function refresh(){
+ const previous=loading;
+ const job=(async()=>{
+  if(previous){try{await previous}catch(e){}}
+  lastRefreshAt=null;
+  const next=await rpc('test_finance_snapshot');
+  const projected=F.project(next);
+  await Promise.all([loadSeptemberReviews(),loadPeriodSettlements(),loadRecordedPayments(),loadMonthlyTargets(),epLoadTargets()]);
+  snapshot=next;model=projected;render();
+  lastRefreshAt=Date.now();
+  return next;
+ })();
+ loading=job;try{return await job}finally{if(loading===job)loading=null}
+}
+// Only navigation may reuse a recent in-memory snapshot. Explicit and
+// post-write refreshes continue to read the server after earlier reads finish.
+let lastRefreshAt=null;
+function refreshForNavigation(){
+ if(loading)return loading;
+ if(snapshot&&lastRefreshAt!==null&&Date.now()-lastRefreshAt<15000)return Promise.resolve(snapshot);
+ return refresh();
+}
 const legacyFollowups=window.renderAutomaticFollowups,legacyCases=window.renderCases,legacyOpen=window.openCaseDetails,legacyShowPage=window.showPage,legacyNewCase=window.openNewCase;
 function linesFor(id){return model?.lines.filter(l=>l.caseId===String(id))||[]}
 function findLine(id,component){return linesFor(id).find(l=>l.component===component)}
@@ -1675,7 +1696,7 @@ window.openProviderCRM=async function(id){
 };window.providerCases=window.openProviderCRM;
 window.showPage=async function(id){if(id==='admin'&&!window.pawIsAdmin()){toast('Admin only');return;}await legacyShowPage(id);
  if(['dashboard','providers','followups','cases','providerdetail','marketing','smartcalendar','admin','reports'].includes(id)){
-   try{await refresh();}catch(e){console.warn('Finance snapshot refresh failed',e);toast('تعذر تحديث الحسابات — جربي تحديث الصفحة');}
+   try{await refreshForNavigation();}catch(e){console.warn('Finance snapshot refresh failed',e);toast('تعذر تحديث الحسابات — جربي تحديث الصفحة');}
  }
  if(id==='reports')renderSmartReports();if(id==='admin')renderEmployeePerformance();if(id==='dashboard')renderDashboard();if(id==='providers')renderProviders();if(id==='cases')renderCases();if(id==='followups')renderFollowups();
 };

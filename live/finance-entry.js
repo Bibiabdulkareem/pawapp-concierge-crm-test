@@ -50,7 +50,7 @@
       testRefreshBusy=true;
       try{
         await window.loadData();
-        if(typeof window.pawFinanceRefresh==='function')await window.pawFinanceRefresh();
+        if(typeof window.pawFinanceRefresh==='function'&&window.pawFinanceRefresh!==window.loadData)await window.pawFinanceRefresh();
       }catch(error){console.warn('LIVE dashboard refresh unavailable',error);}
       finally{testRefreshBusy=false;}
     }

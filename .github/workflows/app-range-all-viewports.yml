@@ -1,0 +1,35 @@
+name: App analytics all viewport regression
+on:
+  push:
+    branches: ["qa/app-range-all-viewports-20261218"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/app-range-all-viewports-20261218'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Inspect published asset version (read only)
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import urllib.request,re
+          url='https://bibiabdulkareem.github.io/pawapp-concierge-crm-test/live/'
+          try:
+              req=urllib.request.Request(url+'?v=published-range-check-20261218',headers={'Cache-Control':'no-cache'})
+              html=urllib.request.urlopen(req,timeout=8).read().decode()
+              src=re.search(r'src="(app-analytics\.js[^"]*)"',html)
+              print('PUBLISHED analytics asset:',src.group(1) if src else 'not found')
+              if src:
+                  js=urllib.request.urlopen(url+src.group(1),timeout=8).read().decode()
+                  print('PUBLISHED desktop buttons:', 'pa-range-desktop' in js, 'native picker present:', 'pa-range-native' in js)
+          except Exception as e:
+              print('PUBLISHED check unavailable:',type(e).__name__)
+          PY
+      - run: node --check live/app-analytics.js
+      - run: pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: python tests/app-analytics-all-viewports.py

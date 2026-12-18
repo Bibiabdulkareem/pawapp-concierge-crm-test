@@ -83,6 +83,13 @@ def run(browser,source,role,width,lang):
     panel=page.locator('#'+id)
     expect(panel).to_have_class(re.compile(r'\bactive\b'),timeout=4000)
     audit(panel,id)
+    if id=='smartcalendar':
+     expect(panel.locator('.cal-head h1')).to_be_visible(timeout=4000)
+     expect(panel.locator('#calMonthPicker')).to_be_visible(timeout=4000)
+     panel.locator('[data-cal-action="week"]').click()
+     expect(panel.locator('.cal-day')).to_have_count(7)
+     panel.locator('[data-cal-action="month"]').click()
+     assert panel.locator('.cal-day').count()>=28
     if id=='cases':
      for sid in ['caseSourceFilter','caseStatusFilter','caseProviderFilter']:
       trigger=panel.locator('#'+sid+' + .paw-desktop-select-trigger')
@@ -111,7 +118,7 @@ def run(browser,source,role,width,lang):
    expect(page.locator('#finDash'+key)).to_have_text(re.compile('^'+re.escape(val)+r'\s'))
   report={'role':role,'width':width,'language':lang,'pages':audited,'findings':findings,'failures':failures,'errors':errors,'unexpected':unexpected}
   print('AUDIT',json.dumps(report,ensure_ascii=False),flush=True)
-  return not failures and not errors and not unexpected and not [x for x in findings if x['type'] in ['select bounds','blank labels']]
+  return not failures and not errors and not unexpected and not [x for x in findings if x['type'] in ['select bounds','blank labels','empty enabled select']]
  except Exception:
   print('FIXTURE DIAGNOSTICS',json.dumps({'role':role,'width':width,'language':lang,'errors':errors,'unexpected':unexpected,'dialogs':dialogs,'calls':[n for n,_ in f.calls]}),flush=True)
   raise

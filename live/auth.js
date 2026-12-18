@@ -3,7 +3,10 @@
 
   const SUPABASE_URL = 'https://faireklbtnbcvvgiyyxd.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_cdvwsXxtfGu2xmE-NZQyBw_7CAglBch';
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  // Capture recovery/activation redirects before the primary SDK can adopt them.
+  const staffCallback=window.PawStaffAccountSetup?.parseCallback(location.hash)||window.PawStaffAccountSetup?.parseCallback(location.search)||null;
+  if(staffCallback)history.replaceState(null,'',location.pathname);
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY,staffCallback?{auth:{detectSessionInUrl:false}}:undefined);
 
   let mode = 'login';
   let appLoaded = false;
@@ -285,20 +288,26 @@
     loadAppOnce();
   }
 
-  window.pawOpenStaffSetup=async function(){
-    if(authBusy||appLoaded||mfaPending||!window.PawStaffAccountSetup)return;
+  let openingStaffSetup=false;
+  window.pawOpenStaffSetup=async function(initialMode='code',callback=null,autoSend=false){
+    if(authBusy||appLoaded||mfaPending||openingStaffSetup||!window.PawStaffAccountSetup)return;
+    openingStaffSetup=true;
+    try{
     const email=(el('authEmail')?.value||'').trim().toLowerCase();
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setMessage(mfaText('اكتبي إيميل الحساب أولاً.','Enter your account email first.'));return;}
+    if(!callback&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){setMessage(mfaText('اكتبي إيميل الحساب أولاً.','Enter your account email first.'));return;}
     const card=document.querySelector('#authGate .authCard');if(!card)return;
     const primarySession=await sb.auth.getSession();
     if(primarySession.data?.session){setMessage(mfaText('سجلي خروج أولاً ثم أعيدي المحاولة.','Sign out first and try again.'));return;}
     mfaPending=true;
     const password=el('authPassword');if(password)password.value='';
-    const children=Array.from(card.children);for(const child of children)child.hidden=true;
+    const children=Array.from(card.children).map(child=>({child,hidden:child.hidden,display:child.style.getPropertyValue('display'),priority:child.style.getPropertyPriority('display')}));
+    for(const {child} of children){child.hidden=true;child.style.setProperty('display','none','important');}
     const panel=document.createElement('section');panel.id='pawStaffSetup';card.append(panel);
     const proof=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'paw-live-staff-account-setup'}});
-    const back=message=>{panel.remove();for(const child of children)child.hidden=false;mfaPending=false;mode='login';renderMode();if(message)setMessage(message,true);};
-    window.PawStaffAccountSetup.mount({panel,proof,email,language:document.documentElement.lang,onDone:back,onExit:()=>back('')});
+    const back=message=>{panel.remove();for(const {child,hidden,display,priority} of children){child.hidden=hidden;if(display)child.style.setProperty('display',display,priority);else child.style.removeProperty('display');}mfaPending=false;mode='login';renderMode();if(message)setMessage(message,true);};
+    window.PawStaffAccountSetup.mount({panel,proof,email:callback?'':email,language:document.documentElement.lang,onDone:back,onExit:()=>back(''),initialMode,callback,autoSend,redirect:location.origin+location.pathname});
+    }catch{setMessage(mfaText('تعذر فتح استعادة الحساب. حدثي الصفحة وحاولي مرة ثانية.','Account recovery unavailable. Refresh and try again.'));}
+    finally{openingStaffSetup=false;}
   };
 
   window.pawAuthToggleMode = function() {
@@ -307,6 +316,8 @@
   };
 
   window.pawAuthSubmit = async function() {
+    if(authBusy||mfaPending||openingStaffSetup)return;
+    let needsActivation=false;
     const email = (el('authEmail')?.value || '').trim().toLowerCase();
     const password = el('authPassword')?.value || '';
 
@@ -349,10 +360,11 @@
       }
     } catch (err) {
       const msg = String(err?.message || '');
-      if (msg.includes('Invalid login credentials')) {
-        setMessage('الإيميل أو الباسورد غير صحيح.');
-      } else if (msg.includes('Email not confirmed')) {
-        setMessage(mfaText('الإيميل غير مؤكد. اختاري تأكيد البريد أو إعداد كلمة المرور أدناه.','Email not confirmed. Select Confirm email or set password below.'));
+      if (err?.code==='email_not_confirmed'||msg.toLowerCase().includes('email not confirmed')) {
+        if(mode==='login')needsActivation=true;
+        else setMessage(mfaText('البريد غير مؤكد. اختاري إعادة إرسال إيميل التفعيل.','Email not confirmed. Resend the activation email.'));
+      } else if (err?.code==='invalid_credentials'||msg.includes('Invalid login credentials')) {
+        setMessage('الإيميل أو الباسورد غير صحيح. إذا نسيتي الباسورد اختاري نسيت كلمة المرور.');
       } else if (msg.includes('User already registered')) {
         setMessage('هذا الإيميل مفعّل من قبل. اختاري "عندي حساب بالفعل".');
       } else {
@@ -361,6 +373,7 @@
     } finally {
       setBusy(false);
     }
+    if(needsActivation)await window.pawOpenStaffSetup('activation',null,true);
   };
 
 
@@ -609,6 +622,11 @@
     renderMode();
 
     const { data } = await sb.auth.getSession();
+    if(staffCallback&&!data?.session){
+      if(staffCallback.kind==='invalid'){setMessage(mfaText('رابط التفعيل أو الاستعادة غير صالح أو منتهي. اكتبي إيميلج واطلبي رسالة جديدة.','Activation or recovery link is invalid or expired. Enter your email and request a new message.'));return;}
+      await window.pawOpenStaffSetup(staffCallback.kind,staffCallback);
+      return;
+    }
     if (data?.session) {
       try {
         await enterApp(data.session);
@@ -625,7 +643,7 @@
   sb.auth.onAuthStateChange((event, session) => {
     // Do not call Auth APIs while the auth callback lock is held.
     if(event==='SIGNED_OUT'&&appLoaded){setTimeout(()=>location.reload(),0);return;}
-    if(event==='SIGNED_IN'&&session&&!appLoaded&&!authBusy&&!mfaPending){
+    if(event==='SIGNED_IN'&&session&&!staffCallback&&!appLoaded&&!authBusy&&!mfaPending){
       setTimeout(()=>enterApp(session).catch(e=>setMessage(String(e?.message||'تعذر التحقق من الصلاحية.'))),0);
     }
   });

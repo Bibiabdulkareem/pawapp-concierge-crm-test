@@ -306,6 +306,7 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
       <button id="authModeBtn" type="button" onclick="pawAuthToggleMode()"><!--paw-i18n-->أول مرة؟ فعّلي الحساب</button>
     </div>
     <div class="authSwitch"><button id="pawStaffSetupButton" type="button" onclick="pawOpenStaffSetup()"><!--paw-i18n-->تأكيد البريد أو إعداد كلمة المرور</button></div>
+    <div class="authSwitch" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button id="pawResendActivation" type="button" onclick="pawOpenStaffSetup('activation')"><!--paw-i18n-->إعادة إرسال إيميل التفعيل</button><button id="pawResetPassword" type="button" onclick="pawOpenStaffSetup('recovery')"><!--paw-i18n-->نسيت كلمة المرور</button></div>
     <div id="authMessage" class="authMsg"></div>
   </div>
 </div>
@@ -860,8 +861,8 @@ window.PawProviderAffiliations=(function(){
 <script src="staff-email-verification.js?v=20261201-1"></script>
 <script src="app-analytics.js?v=20261217-f3cea7b"></script>
 <!-- Optional campaign attribution report deferred; operational source and provider reports remain separate. -->
-<script src="staff-account-setup.js?v=20261217-qa1"></script>
-<script src="auth.js?v=20261217-staff-setup-qa1"></script>
+<script src="staff-account-setup.js?v=20261218-2ba0551"></script>
+<script src="auth.js?v=20261218-1fd2de6"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="bulk-import.js?v=20261021-diagnostic7"></script>
 <script>

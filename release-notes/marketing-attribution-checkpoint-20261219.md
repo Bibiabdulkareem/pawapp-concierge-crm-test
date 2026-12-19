@@ -7,4 +7,5 @@
 - Deferred as requested: Apple history permissions, WhatsApp, Hawraa access.
 
 - MKT-04: VERIFIED disposable PostgreSQL role and atomicity tests (6f7dffe, run 50497014325).
-- MKT-05: Root TEST booking form exact payload wired (94ff269). Aggregate report proposal and offline browser/DB tests added in QA branch. Not deployed to managed TEST/LIVE; real account registry, real session tests and paid-attribution proof remain outstanding.
+- MKT-05: VERIFIED separate browser payload/report and disposable PostgreSQL aggregate/role assertions: d884b9e, run 50508111799, successful. Managed TEST schema columns and existing booking server compatibility confirmed by read-only inspection; managed backup availability not established. Provider report code does not consistently return verified account identities. No paid attribution claim.
+- MKT-06: Browser-to-database integration fixture using the existing routing helper, real PostgreSQL and report output, no managed database writes. Awaiting CI result. No managed TEST/LIVE deployment; account verification and real session acceptance still outstanding.

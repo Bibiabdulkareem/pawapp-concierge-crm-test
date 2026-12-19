@@ -34,6 +34,7 @@ jobs:
           persist-credentials: false
       - run: |
           node --check campaign-id-report-qa.js
+          node --check tests/campaign-flow-bridge.mjs
           node --check marketing-ui.js
           node --check marketing-role-workspace.js
           node tests/campaign-id-payload.mjs

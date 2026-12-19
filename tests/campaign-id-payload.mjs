@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {exactTrackingPayload,parseExactCampaign,buildTestCampaignLink,saveExactCampaignBooking} from '../attribution/campaign-id-qa.mjs';
+import {campaignFromSearch} from '../attribution/campaign-link.mjs';
+import {saveBooking} from '../attribution/booking-tracking.mjs';
+const url=new URL(buildTestCampaignLink({source:'instagram',platform:'metaAds',accountKey:'fixture-account',campaignId:'12345678901234567890',campaignType:'concierge'}));
+const payload=exactTrackingPayload(url.search);
+assert.equal(parseExactCampaign(payload).campaign_id,'12345678901234567890');
+assert.equal(exactTrackingPayload(url.search+'&utm_id=duplicate'),null);
+assert.equal(exactTrackingPayload('?utm_source=instagram&utm_campaign=concierge'),null);
+let calls=[];
+const client={rpc:async(name,args)=>{calls.push([name,args]);return {data:8}},from(){throw Error('unexpected legacy insertion')}};
+const row={fixture:true};
+assert.equal((await saveExactCampaignBooking(client,row,payload,saveBooking)).id,8);
+assert.equal(calls[0][0],'test_create_campaign_id_booking');
+assert.equal(calls[0][1].p_campaign_id,'12345678901234567890');
+assert.equal((await saveExactCampaignBooking(client,row,campaignFromSearch('?utm_source=instagram&utm_campaign=concierge'),saveBooking)).id,8);
+assert.equal(calls[1][0],'test_create_linked_booking');
+console.log('PASS exact booking payload round trip and legacy broad campaign compatibility');

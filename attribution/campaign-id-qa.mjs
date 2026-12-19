@@ -16,6 +16,12 @@ export function exactCampaignFromSearch(search){
   if(keys.some(k=>q.getAll(k).length!==1))return null;
   return parseExactCampaign(Object.fromEntries(keys.map(k=>[k,q.get(k)])));
 }
+// Safe payload for the existing booking form: preserve legacy tracking when exact tags are absent.
+export function exactTrackingPayload(search){
+  const v=exactCampaignFromSearch(search);
+  if(!v)return null;
+  return {utm_source:v.channel,utm_campaign:v.campaign_type,utm_id:v.campaign_id,utm_medium:'paid',paw_platform:v.platform,paw_account:v.account_key};
+}
 export function buildTestCampaignLink({source,campaignType,platform,accountKey,campaignId}={}){
   const q={utm_source:source,utm_campaign:campaignType,utm_id:campaignId,utm_medium:'paid',paw_platform:platform,paw_account:accountKey};
   if(!parseExactCampaign(q))throw Error('Invalid campaign identifiers');

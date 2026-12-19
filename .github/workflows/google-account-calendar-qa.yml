@@ -1,0 +1,25 @@
+name: Google account calendar offline QA
+on:
+  push:
+    branches: ["qa/campaign-id-flow-20261219"]
+    paths: ["release-notes/period-filter-qa/google-*.mjs", ".github/workflows/google-account-calendar-qa.yml"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/campaign-id-flow-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce original calendar defect
+        run: |
+          if node release-notes/period-filter-qa/google-calendar.test.mjs ./google-core-baseline.mjs > /tmp/qa-google-red 2>&1; then cat /tmp/qa-google-red; exit 1; fi
+          grep -q PRESET_ACCOUNT_CALENDAR /tmp/qa-google-red
+          echo 'RED: original uses UTC-client dates instead of account dates'
+      - name: Verify proposed account calendar
+        run: |
+          node --check release-notes/period-filter-qa/google-core-proposal.mjs
+          node release-notes/period-filter-qa/google-calendar.test.mjs

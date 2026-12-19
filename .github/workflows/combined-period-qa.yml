@@ -1,0 +1,19 @@
+name: Combined period report offline QA
+on:
+  push:
+    branches: ["qa/campaign-id-flow-20261219"]
+    paths: ["release-notes/period-filter-qa/**", ".github/workflows/combined-period-qa.yml"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node release-notes/period-filter-qa/combined-period.test.mjs
+      - run: node release-notes/period-filter-qa/google-calendar.test.mjs
+      - run: node release-notes/period-filter-qa/meta-period.test.mjs
+      - run: node release-notes/period-filter-qa/period-filter.test.mjs

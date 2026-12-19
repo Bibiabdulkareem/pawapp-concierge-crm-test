@@ -1,0 +1,50 @@
+name: Campaign booking and aggregate reporting QA
+on:
+  push:
+    branches: ["qa/campaign-id-flow-20261219"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/campaign-id-flow-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_DB: campaign_fixture
+          POSTGRES_PASSWORD: synthetic_fixture_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d campaign_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: synthetic_fixture_only
+      PGDATABASE: campaign_fixture
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          node --check campaign-id-report-qa.js
+          node --check marketing-ui.js
+          node --check marketing-role-workspace.js
+          node tests/campaign-id-payload.mjs
+          node tests/marketing-return.cjs
+      - run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/campaign-id-db-fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f attribution/automatic-link-intake-base.sql
+          psql -X -v ON_ERROR_STOP=1 -f attribution/campaign-id-intake-proposal.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/campaign-id-db-assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/campaign-report-db-extension.sql
+          psql -X -v ON_ERROR_STOP=1 -f attribution/campaign-id-report-proposal.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/campaign-report-db-assertions.sql
+      - run: pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: python tests/campaign-flow-browser.py

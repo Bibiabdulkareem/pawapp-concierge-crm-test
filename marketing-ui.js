@@ -129,6 +129,7 @@ function render(){
  for(const g of stats.groups){const row=el('div',undefined,'pm-legend-line',legend),dot=el('i',undefined,'pm-dot',row);dot.style.background=labels[g.key][2];el('span',name(g.key),'',row);el('strong',g.cases+' · '+(100*g.cases/stats.cases).toFixed(1)+'%','',row);}
  el('p',tr('عمليات دون قناة اكتساب مؤكدة','Cases without confirmed acquisition channel')+' · '+unknown+(stats.cases?' · '+(100*unknown/stats.cases).toFixed(1)+'%':''),'hint',b);
  const campaignAuth=window.PAWAPP_AUTH;
+ if(window.PawCampaignIdReport&&campaignAuth?.client)window.PawCampaignIdReport.mount(body,{rpc:(name,args)=>campaignAuth.client.rpc(name,args),role:campaignAuth.access?.role,t:tr,from,to});
  if(window.PawCampaignReport&&campaignAuth?.client)window.PawCampaignReport.mount(body,{rpc:(name,args)=>campaignAuth.client.rpc(name,args),role:campaignAuth.access?.role,t:tr,from,to});
  const financial=section(body,tr('التحليل المالي حسب المصدر','Financial analysis by source'),tr('هذه عمولات وبيانات عمليات مسجلة وليست عائدًا مثبتًا للحملات.','These are recorded case fees, not verified ad returns.'));
  const fg=el('div',undefined,'pm-metrics',financial);

@@ -5,3 +5,6 @@
 - Next: verify new server transaction in isolated synthetic database with denied anon/authenticated calls, rollback/atomicity tests, authorized account mapping; then connect TEST booking form and report. No live changes without separate approval.
 - CAC/ROAS remain unavailable pending verified paid source, complete customer first-payment history, campaign spend/time/currency reconciliation and attributable net revenue. Pet ID/subscription sales require separate authorized source.
 - Deferred as requested: Apple history permissions, WhatsApp, Hawraa access.
+
+- MKT-04: VERIFIED disposable PostgreSQL role and atomicity tests (6f7dffe, run 50497014325).
+- MKT-05: Root TEST booking form exact payload wired (94ff269). Aggregate report proposal and offline browser/DB tests added in QA branch. Not deployed to managed TEST/LIVE; real account registry, real session tests and paid-attribution proof remain outstanding.

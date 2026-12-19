@@ -49,6 +49,12 @@ try:
   psql(f"UPDATE public.test_cases SET total_amount=10,pawapp_amount=2,provider_amount=8,client_paid=true,client_paid_to='pawapp',workflow_status='closed' WHERE id={cid}; INSERT INTO public.test_client_payments VALUES ({cid},'main',10);")
   rows=bridge({'action':'report','actor':'00000000-0000-4000-8000-000000000002','from':day,'to':day})
   exact=next(r for r in rows if r['campaignId']=='flow-campaign-123')
+  # The original all-zero fixture is deliberately invalid after 00-prefix normalization.
+  assert exact['bookings']==1 and exact['completed']==1 and exact['paidBookings']==1 and exact['paidPhones']==0 and exact['collectedFils']=='2000',exact
+  # A separate valid-format synthetic phone must count exactly once; no contact or external request.
+  psql(f"UPDATE public.test_cases SET client_phone='12345678' WHERE id={cid};")
+  rows=bridge({'action':'report','actor':'00000000-0000-4000-8000-000000000002','from':day,'to':day})
+  exact=next(r for r in rows if r['campaignId']=='flow-campaign-123')
   assert exact['bookings']==1 and exact['completed']==1 and exact['paidBookings']==1 and exact['paidPhones']==1 and exact['collectedFils']=='2000',exact
   assert 'client_phone' not in exact and 'client_name' not in exact
   ctx=browser.new_context(viewport={'width':390,'height':844});ctx.route('**/*',lambda r:r.abort());page=ctx.new_page()

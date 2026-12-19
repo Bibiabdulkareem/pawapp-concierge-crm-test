@@ -1,0 +1,17 @@
+name: Campaign ID intake offline QA
+on:
+  push:
+    branches: ["qa/campaign-id-intake-20261219"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/campaign-id-intake-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node tests/campaign-id-qa.mjs
+      - run: node tests/marketing-return.cjs

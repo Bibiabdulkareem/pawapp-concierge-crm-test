@@ -629,6 +629,10 @@
         try{
           var linkModule=await import('../attribution/campaign-link.mjs?v=20261210-1');
           var tracking=linkModule.campaignFromSearch(window.location.search);
+          try {
+            var exactModule=await import('../attribution/campaign-id-qa.mjs?v=20261219-flow1');
+            tracking=exactModule.exactTrackingPayload(window.location.search)||tracking;
+          }catch(_){ /* Keep existing broad tracking if exact tags are unavailable. */ }
           if(tracking) payload.tracking=tracking;
         }catch(_){
           console.warn('Campaign link unavailable; saving booking without tracking');

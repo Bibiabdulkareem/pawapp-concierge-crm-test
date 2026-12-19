@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const F=require('../live/finance-core.js'),{alignedReturnRows}=require('../live/social-platforms.js');
+const box={window:{}};vm.createContext(box);vm.runInContext(fs.readFileSync('live/marketing-ui.js','utf8').split('(function marketingUI(){')[0],box);
+const c=(id,source,phone,date,paid,status='closed')=>({id,source,client_phone:phone,service_date:date,workflow_status:status,provider_id:'p',total_amount:'10',pawapp_amount:'2',provider_amount:'8',fee_type:'fixed',fee_value:'2',client_paid:paid,client_paid_to:'pawapp',main_paid_recorded:paid?'10':'3'});
+const cases=[c(1,'instagram','55550001','2026-11-01',true),c(2,'facebook','+96555550001','2026-11-30',true),c(3,'instagram','55550002','2026-11-15',false),c(4,'snapchat','55550003','2026-11-01',true),c(5,'snapchat','55550004','2026-11-02',true,'cancelled'),c(6,'snapchat','55550005','2026-12-01',true)];
+const lines=F.project({cases}).lines,inputs={cases,lines,normalize:F.validPhone,summarize:box.summarizeMarketing};
+const report={status:'connected',currency:'KWD',from:'2026-11-01',to:'2026-11-30',spend:20,appInstallTrackingVerified:true,appInstalls:5};
+const r=alignedReturnRows([{key:'metaAds',report,summary:{...report,currency:'USD',spend:40,appInstallTrackingVerified:false}},{key:'snapchat',report,summary:report},{key:'tiktok',report:{...report,from:null,to:null},summary:{...report,from:null,to:null}},{key:'googleAds',report:{...report,hasMore:true},summary:report}],inputs);
+assert.equal(r[0].crm.paidPhones,1);assert.equal(r[0].crm.paidCases,2);assert.equal(r[0].crm.clientPaid,23000n);assert.equal(r[0].crm.collected,4000n);assert.equal(r[0].currency,'USD');assert.equal(r[0].installs,null);
+assert.equal(r[1].crm.paidCases,1);assert.equal(r[1].crm.clientPaid,10000n);assert.equal(r[1].cpi,4);
+assert.equal(r[2].crm,null);assert.equal(r[2].cpi,null);assert.equal(r[3].spend,null);assert.equal(r[3].crm,null);assert(r.every(x=>x.verifiedCAC===null&&x.verifiedROAS===null));
+const all=box.summarizeMarketing(cases,lines,F.validPhone,{from:'2026-11-01',to:'2026-11-30'});
+assert.equal(all.paidPhones,2);assert.equal(all.paidCases,3);assert.equal(all.clientPaid,33000n);
+assert.equal(box.summarizeMarketing(cases,[...lines,lines[0]],F.validPhone,{sources:['instagram']}).clientPaid,null);
+assert.equal(alignedReturnRows([{key:'snapchat',report:{...report,to:'2026-12-01'},summary:report}],inputs)[0].crm,null);
+assert.equal(alignedReturnRows([{key:'snapchat',report:{...report,currencyVerified:false},summary:report}],inputs)[0].spend,null);
+console.log('PASS dates, dedup, cancelled cases, partial payments, currency isolation, CPI, unverified attribution guards');

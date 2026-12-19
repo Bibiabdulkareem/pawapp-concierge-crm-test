@@ -34,9 +34,9 @@
       if(Date.now()-start>20000)throw new Error('تأخر تحميل النظام. أعيدي المحاولة.');
       await new Promise(resolve=>setTimeout(resolve,50));
     }
-    try{await script('social-platforms.js?v=20261217-d1ee53c');}catch(e){console.warn('Optional platform insights unavailable',e);}
+    try{await script('social-platforms.js?v=20261219-return1');}catch(e){console.warn('Optional platform insights unavailable',e);}
     try{await script('whatsapp-inbox.js?v=20261204-1');}catch(e){console.warn('Optional inbox module unavailable',e);}
-    try{await script('marketing-ui.js?v=20261209-campaign1');}catch(e){console.warn('Optional marketing module unavailable',e);}
+    try{await script('marketing-ui.js?v=20261219-return1');}catch(e){console.warn('Optional marketing module unavailable',e);}
     // Finance install owns the initial snapshot; legacy initializers are skipped.
     await window.PawFinanceInstall();
     if(typeof window.renderStaff==='function')window.renderStaff();

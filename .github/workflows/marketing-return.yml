@@ -1,0 +1,19 @@
+name: Marketing return offline QA
+on:
+  push:
+    branches: ["qa/marketing-return-20261219"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/marketing-return-20261219'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check live/marketing-ui.js && node --check live/social-platforms.js && node --check live/finance-entry.js
+      - run: node tests/marketing-return.cjs
+      - run: pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: python tests/marketing-return-browser.py

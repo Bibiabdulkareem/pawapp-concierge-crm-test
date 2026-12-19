@@ -61,9 +61,25 @@
   if(p?.status==='unavailable'||checked)return 'unavailable';
   return 'not_checked';
 }
+  // Recorded-source comparison only: never infer a paid conversion or profit.
+  function alignedReturnRows(reports, inputs) {
+    const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v?v:null;
+    const sources={metaAds:['instagram','facebook'],snapchat:['snapchat'],tiktok:['tiktok'],googleAds:['google']};
+    return reports.map(({key,report,summary:s})=>{
+      const complete=report?.status==='connected'&&s&&!report.hasMore&&!s.hasMore&&report.currencyVerified!==false&&s.currencyVerified!==false;
+      const currency=complete&&typeof s.currency==='string'&&/^[A-Z]{3}$/.test(s.currency)?s.currency:null;
+      const spend=currency&&Number.isFinite(s.spend)&&s.spend>=0?s.spend:null;
+      const from=date(s?.from??report?.from),to=date(s?.to??report?.to);
+      const matched=!!(complete&&from&&to&&from<=to&&(!s?.from||!report?.from||s.from===report.from)&&(!s?.to||!report?.to||s.to===report.to));
+      const crm=matched&&sources[key]&&inputs&&typeof inputs.summarize==='function'&&Array.isArray(inputs.cases)&&Array.isArray(inputs.lines)&&typeof inputs.normalize==='function'
+        ?inputs.summarize(inputs.cases,inputs.lines,inputs.normalize,{from,to,sources:sources[key]}):null;
+      const installs=spend!==null&&matched&&s?.appInstallTrackingVerified===true&&Number.isSafeInteger(s.appInstalls)&&s.appInstalls>=0?s.appInstalls:null;
+      return {key,from:matched?from:null,to:matched?to:null,currency,spend,crm,installs,cpi:installs>0?spend/installs:null,verifiedCAC:null,verifiedROAS:null};
+    });
+  }
   const needsAttention = state => ['expired','authorization_invalid','credentials_required','pending_authorization','refresh_failed','refresh_disabled','refresh_rejected','unavailable'].includes(state);
   if (typeof module === 'object' && module.exports && typeof window === 'undefined') {
-    module.exports = { connectionState, needsAttention };
+    module.exports = { connectionState, needsAttention, alignedReturnRows };
     return;
   }
   let adPeriod = 'maximum';
@@ -331,6 +347,29 @@
     }
     add(compare,'p',t('تكلفة الظهور والنقر ليست ربحًا. لا نحسب عائد الحملة قبل ربط الحجوزات بالإعلان.','Impression and click costs are not profit. Ad returns require verified booking attribution.'),'hint');
 
+    const returns=card(root,t('الإنفاق ونتائج الكونسيرج لنفس الفترة','Spend & Concierge outcomes for matching dates'),t('مقارنة حسب مصدر الطلب وتاريخ الخدمة؛ ليست إسناداً إعلانياً أو صافي ربح.','Recorded source and service dates; not paid attribution or net profit.'));
+    returns.setAttribute('data-paw-return','');
+    const kwdRecorded=v=>typeof v==='bigint'&&window.PawFinanceCore?.format?window.PawFinanceCore.format(v)+' KWD':'—';
+    const returnRows=alignedReturnRows([{key:'metaAds',report:meta,summary:metaSummary},{key:'snapchat',report:snap,summary:snapSummary},{key:'tiktok',report:tiktokReport,summary:tiktokReport},{key:'googleAds',report:googleReport,summary:googleReport}],crmInputs);
+    for(const r of returnRows){
+      const box=add(returns,'section','','pm-platform');box.style.cssText='margin:8px 0;min-width:0;--pm-color:'+color(r.key);box.setAttribute('data-return-platform',r.key);
+      add(box,'b',name(r.key));
+      add(box,'p',r.from&&r.to?r.from+' – '+r.to:t('تواريخ التقرير غير مؤكدة؛ اختاري آخر 30 أو 90 يوماً.','Report dates unverified; try Last 30 or 90 days.'),'hint');
+      const grid=add(box,'div','','pm-platform-kpis');
+      metric(grid,t('إنفاق الإعلان (عملة المصدر)','Ad spend (source currency)'),cash(r.spend,r.currency));
+      metric(grid,t('عملاء أكملوا الخدمة ودفعوا بالكامل','Completed, fully paid customers'),number(r.crm?.paidPhones),t('أرقام مختلفة؛ ليسوا بالضرورة عملاء جدد','Distinct phones; not necessarily new customers'));
+      metric(grid,t('عمليات مكتملة ومدفوعة','Completed & fully paid cases'),number(r.crm?.paidCases));
+      metric(grid,t('مدفوعات العملاء المسجلة','Recorded customer payments'),kwdRecorded(r.crm?.clientPaid),t('حسب تاريخ الخدمة؛ تشمل الدفعات الجزئية','By service date; includes partial payments'));
+      metric(grid,t('عمولات PawApp المحصلة المسجلة','Recorded collected PawApp fees'),kwdRecorded(r.crm?.collected));
+      metric(grid,t('تنزيلات منسوبة حسب المنصة','Provider-attributed installs'),number(r.installs));
+      metric(grid,t('تكلفة التنزيل حسب المنصة','Provider cost per install'),cash(r.cpi,r.currency));
+      if(r.crm?.paymentReviewCases>0||r.crm?.paidCasesWithoutPhone>0)add(box,'p',t('مدفوعات تحتاج مراجعة: ','Payments requiring review: ')+number(r.crm.paymentReviewCases)+' · '+t('حالات مدفوعة بلا هاتف صالح: ','Paid cases without valid phone: ')+number(r.crm.paidCasesWithoutPhone),'hint');
+      if(r.key==='metaAds')add(box,'p',t('مصادر الكونسيرج Instagram وFacebook فقط؛ الإنفاق لحساب Meta ككل.','Concierge sources are Instagram and Facebook only; spend covers the Meta account.'),'hint');
+      if(r.key==='googleAds')add(box,'p',t('مصدر Google قد يشمل مصادر عضوية.','Recorded Google sources may include organic traffic.'),'hint');
+    }
+    add(returns,'p',t('لا تُجمع العملات أو أعداد العملاء الفريدة بين المنصات. تكلفة اكتساب العميل (CAC) والعائد الإعلاني (ROAS) غير متاحين حتى يثبت ربط الحملة بالعميل الجديد أو البيع.','Do not add currencies or unique customers across platforms. CAC and ROAS require verified campaign attribution to new customers or sales.'),'hint');
+    add(returns,'p',t('إيرادات Pet ID واشتراكات التطبيق ليست ضمن هذا التقرير وتحتاج ربطاً مستقلاً.','Pet ID and app subscription revenue are excluded and require separate attribution.'),'hint');
+
     const acquisition=card(root,t('العملاء والتحويلات حسب المنصة','Customers & conversions by platform'),t('مصدر العملاء من سجلات الكونسيرج، وبيانات الإعلان من المنصة. الفترتان مستقلتان؛ لا تُعتبر الحالات المسجلة تحويلات إعلانية مثبتة.','Customer source is from Concierge records; ad metrics are from the provider. Date filters are independent; recorded cases are not verified ad conversions.'));
     const dateFields=add(acquisition,'div','','pm-acquisition-dates');
     for(const [label,value,update] of [[t('من تاريخ الخدمة','Service date from'),crmFrom,v=>{crmFrom=v;}],[t('إلى تاريخ الخدمة','Service date through'),crmTo,v=>{crmTo=v;}]]) {
@@ -343,6 +382,12 @@
     const crmStats=crmReady?crmInputs.summarize(crmInputs.cases,crmInputs.lines,crmInputs.normalize,{from:crmFrom,to:crmTo}):null;
     if(crmFrom&&crmTo&&crmFrom>crmTo)add(acquisition,'p',t('تاريخ البداية بعد النهاية.','Start date is after end date.'),'hint');
     const crmGroups=new Map((crmStats?.groups||[]).map(g=>[g.key,g]));
+    const outcomeGrid=add(acquisition,'div','','pm-platform-kpis');
+    metric(outcomeGrid,t('عملاء دفعوا بالكامل','Fully paid customers'),number(crmStats?.paidPhones),t('أرقام مختلفة · خدمات مكتملة','Distinct phones · completed services'));
+    metric(outcomeGrid,t('عمليات مكتملة ومدفوعة','Completed & fully paid cases'),number(crmStats?.paidCases));
+    metric(outcomeGrid,t('مدفوعات العملاء المسجلة','Recorded customer payments'),kwdRecorded(crmStats?.clientPaid));
+    if(crmStats?.paymentReviewCases>0)add(acquisition,'p',t('عمليات تحتاج مراجعة: ','Cases needing review: ')+number(crmStats.paymentReviewCases),'hint');
+
     const acquisitionList=add(acquisition,'div','','pm-compact-list');
     const aggregatePlacement=key=>{
       if(!meta||!Array.isArray(meta.placements)||!meta.placements.length)return null;

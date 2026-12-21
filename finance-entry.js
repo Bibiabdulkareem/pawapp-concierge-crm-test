@@ -26,6 +26,7 @@
     await script('finance-core.js?v=3.24-'+Date.now());
     await script('accountant-format-hotfix.js?v=20261104-1');
     await script('website-requests-core.js?v=20261221-2');
+    await script('website-booking-ui.js?v=20261221-1');
     await script('finance-ui.js?v=3.24-'+Date.now());
     try{await script('paw-assistant.js?v=20261203-compact-home');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}
     // Optional campaign attribution is deferred; use recorded CRM sources.

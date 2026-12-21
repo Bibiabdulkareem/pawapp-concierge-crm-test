@@ -71,7 +71,7 @@ async function rpc(args){
 }
 async function refresh(msg=''){
  state=await rpc({op:'list'})
- tabs=[...state.allowed,'reports',...(['admin','operations'].includes(state.role)?['orders']:[]),...(state.allowed.length?['audit']:[])]
+ tabs=[...state.allowed,'reports',...(['admin','operations','qa_tester'].includes(state.role)?['orders']:[]),...(state.allowed.length?['audit']:[])]
  if(section!=='overview'&&section!=='group'&&!tabs.includes(section)){section='overview';groupId=null}
  panel.innerHTML=style+'<header><strong>الموقع الإلكتروني · TEST</strong><a target="_blank" rel="noopener" href="'+host+'/ar/">معاينة الموقع</a>'+button('reload','تحديث')+button('close','رجوع للكونسيرج')+'</header><nav aria-label="أقسام الموقع"></nav><div id="msg" role="status"></div><main></main>'
  list();$('#msg').textContent=msg
@@ -92,7 +92,7 @@ function list(){
  if(section==='reports')html+='<p>آخر 30 يوم · مشاهدات الصفحات حسب المصدر</p><h3>الطلبات</h3>'+cards(state.orders,x=>'<strong>'+esc(title(x.service))+' · '+esc(x.src)+'</strong>'+x.total)+'<h3>المشاهدات</h3>'+cards(state.views,x=>'<strong dir="ltr">'+esc(x.path)+' · '+esc(x.src)+'</strong>'+x.total)+(state.finance!=null?'<p>إجمالي قيمة طلبات التست لكل الفترات '+esc(state.finance)+' د.ك</p>':'')
  else if(section==='orders')html+='<p>تنبيهات داخلية فقط · إرسال البريد متوقف لحين تحديد بريد التست</p>'+cards(state.cases,x=>'<strong>#'+x.case_id+' · '+esc(title(x.service))+' · '+esc(x.src)+(x.consent?' · وافق على النشر':'')+'</strong>'+button('case:'+x.case_id,'فتح الطلب'))
  else if(section==='audit')html+=cards(state.audit,x=>'<strong>'+esc(title(x.id))+' · '+esc(x.action)+' · v'+x.rev+'</strong><small>'+new Date(x.at).toLocaleString('ar-KW',{timeZone:'Asia/Kuwait'})+' '+esc(x.actor)+'</small>')
- else html+='<p>احفظ المسودة ثم راجعها. النشر والإخفاء للإدارة فقط، على موقع التست.</p>'+(!rows.length||!['banner','home','pet','settings'].includes(section)?button('new','+ إضافة','on'):'')+cards(rows,x=>'<strong>'+esc(x.draft.nameAr)+'</strong><small>'+(x.active?'منشور':x.published?'خارج فترة العرض':'مسودة أو مخفي')+(x.changed&&x.published?' · تعديل بانتظار النشر':'')+'</small>'+button('edit:'+x.id,'تعديل'))
+ else html+='<p>احفظ المسودة ثم راجعها. النشر والإخفاء على موقع التست حسب الصلاحية.</p>'+(!rows.length||!['banner','home','pet','settings'].includes(section)?button('new','+ إضافة','on'):'')+cards(rows,x=>'<strong>'+esc(x.draft.nameAr)+'</strong><small>'+(x.active?'منشور':x.published?'خارج فترة العرض':'مسودة أو مخفي')+(x.changed&&x.published?' · تعديل بانتظار النشر':'')+'</small>'+button('edit:'+x.id,'تعديل'))
  $('main').innerHTML=html;scrollEditor()
 }
 function edit(x){
@@ -111,7 +111,7 @@ function edit(x){
  }
  const basics={clinic:'nameAr nameEn areaAr areaEn phone map photo book',service:'nameAr nameEn storyAr storyEn form price photo paused',banner:'nameAr nameEn photo mobile url',home:'nameAr nameEn storyAr storyEn photo',event:'nameAr nameEn storyAr storyEn date venueAr venueEn photo',guide:'nameAr nameEn storyAr storyEn photo',pet:'nameAr nameEn storyAr storyEn price photo',lost:'nameAr nameEn storyAr storyEn case photo',partner:'nameAr nameEn storyAr storyEn photo url',settings:'nameAr nameEn phone whatsapp instagram tiktok apple google'}[section]?.split(' ')||['nameAr','nameEn'];
  const basicFields=fields.filter(k=>basics.includes(k)),moreFields=fields.filter(k=>!basics.includes(k));
- $('main').innerHTML='<div class="row">'+button('back','رجوع للقائمة')+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?'<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">'+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview','معاينة المحتوى')+button('save','حفظ مسودة','on')+(state.role==='admin'&&record.id?button('publish','نشر المحفوظ بالتست','gold')+(record.published?button('hide','إخفاء'):''):'')+'</footer></form>'
+ $('main').innerHTML='<div class="row">'+button('back','رجوع للقائمة')+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?'<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">'+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview','معاينة المحتوى')+button('save','حفظ مسودة','on')+(['admin','qa_tester'].includes(state.role)&&record.id?button('publish','نشر المحفوظ بالتست','gold')+(record.published?button('hide','إخفاء'):''):'')+'</footer></form>'
  $('form').onsubmit=e=>e.preventDefault()
  $('form').oninput=()=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true}
  scrollEditor()
@@ -174,5 +174,5 @@ panel.addEventListener("click",async e=>{
 async function loadEditor(){section='overview';groupId=null;panel.innerHTML=style+'<main>جاري التحميل…</main>';try{await refresh()}catch{panel.innerHTML=style+'<main>تعذّر فتح الإدارة. تحققي من صلاحيات التست وتسجيل الدخول.</main>';const b=document.createElement('button');b.textContent='رجوع للكونسيرج';b.onclick=()=>navPage.close();$('main').append(b)}}
 if(location.hash==='#website')launch.click()
 }
-const timer=setInterval(()=>{if(window.PAWAPP_AUTH?.user){clearInterval(timer);mount()}},500)
+const timer=setInterval(()=>{if(window.PAWAPP_AUTH?.user&&(window.PAWAPP_AUTH.access?.role!=='qa_tester'||window.__pawQaReady)){clearInterval(timer);mount()}},500)
 })()

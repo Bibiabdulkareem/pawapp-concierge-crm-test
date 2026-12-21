@@ -1,5 +1,5 @@
 ;(()=>{
-const host='https://pawapp-website-2026.shahad-aleis-8194.chatgpt.site'
+const host='https://pawapp-website-qa.onrender.com'
 if(location.pathname.split('/').includes('live'))return
 function setupWebsitePage(auth,dialog,launch,shell,load){
  const main=document.querySelector('main.main'),nav=document.querySelector('nav.bottom');

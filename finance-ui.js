@@ -14,6 +14,31 @@ const maySettle=()=>['admin','operations','accountant'].includes(window.PAWAPP_A
 const NO_EXTERNAL_REFERENCE='بدون مرجع خارجي - تسوية مؤكدة داخل النظام';
 const mayActOnLine=l=>mayWrite()||(maySettle()&&['provider_paid','commission_received'].includes(l?.action));
 let snapshot=null,model=null,loading=null,selectedProvider=null,activeAction=null,saving=false,editorRevision=null;
+const W=window.PawWebsiteRequests;
+let websiteIds=null,websiteSourceError=false;
+async function loadWebsiteSources(){
+ if(!mayWrite()||location.pathname.split('/').includes('live')||window.PAWAPP_AUTH?.client?.supabaseUrl!=='https://fccvnotgsmxirhztveai.supabase.co'||!W){websiteIds=null;return;}
+ try{
+  const q=await window.PAWAPP_AUTH.client.rpc('paw_test_website_case_ids');
+  if(q.error||!Array.isArray(q.data)||!q.data.every(v=>/^\d+$/.test(String(v))))throw Error('Website source lookup failed');
+  websiteIds=new Set(q.data.map(String));websiteSourceError=false;
+ }catch(e){websiteIds=null;websiteSourceError=true;console.warn('Website request sources unavailable');}
+}
+const websiteCase=c=>!!W&&W.isWebsite(c,websiteIds);
+const websiteSource=c=>websiteCase(c)?t('الموقع الإلكتروني','Website'):(typeof sourceLabel==='function'?sourceLabel(c.source):c.source||'');
+function renderWebsiteQueue(){
+ const host=el('followupWebsiteList'),section=el('followupWebsiteSection');
+ if(!host||!section)return [];
+ section.hidden=!mayWrite();
+ if(!mayWrite())return [];
+ const rows=W?.queue(snapshot?.cases,websiteIds)||[];
+ set('fuWebsite',websiteIds===null?'—':rows.length);
+ if(websiteIds===null){host.innerHTML='<p class="hint">'+html(t('تعذر تحديد طلبات الموقع. حدّثي الصفحة.','Website requests unavailable. Refresh to retry.'))+'</p>';return [];}
+ const label=c=>c.workflow_status==='new_request'?t('يحتاج تواصل','Contact needed'):t('بانتظار استكمال وتأكيد الموعد','Awaiting completion and confirmation');
+ host.innerHTML=rows.length?rows.map(c=>'<article class="card provider" style="min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">'+html(c.client_name||t('عميل','Customer'))+'</h3><span class="status partial">'+html(label(c))+'</span></div><div class="hint">WEB-TEST-'+html(c.id)+' · '+html(c.requested_service||c.service_name||'—')+'</div><div class="hint">'+html(c.client_phone||'—')+' · '+html(db.staff.find(e=>String(e.id)===String(c.employee_id))?.name||t('غير معيّنة','Unassigned'))+'</div><button type="button" class="btn primary" data-web-request="'+html(c.id)+'" style="margin-top:10px;width:100%">'+html(t('استكمال الطلب','Complete request'))+'</button></article>').join(''):'<p class="hint">'+html(t('لا توجد طلبات موقع تحتاج استكمالاً حالياً.','No website requests awaiting action.'))+'</p>';
+ host.querySelectorAll('[data-web-request]').forEach(b=>b.onclick=()=>{if(mayWrite()&&rows.some(c=>String(c.id)===b.dataset.webRequest))window.openCaseDetails(Number(b.dataset.webRequest));});
+ return rows;
+}
 let periodSettlements=[];
 let recordedPayments=null;
 async function loadRecordedPayments(){
@@ -121,7 +146,7 @@ function requestFor(key,payload){const signature=JSON.stringify(payload);const o
 async function rpc(name,args={}){if(!name.startsWith('test_finance_'))throw Error('TEST finance calls only');const {data,error}=await window.PAWAPP_AUTH.client.rpc(name,args);if(error)throw Error(error.message||'تعذر حفظ العملية');return data;}
 function message(error){const text=String(error?.message||error);const rules=[['Case changed','الحالة تعدلت من جهاز آخر. أغلقيها وافتحيها من جديد قبل الحفظ.'],['Paid service price/provider','الخدمة فيها دفعات مسجلة؛ لا نغيّر سعرها أو مقدمها بدون تصحيح موثق.'],['Paid transport price/provider','النقل فيه دفعات مسجلة؛ لا نغيّر سعره أو الشركة بدون تصحيح موثق.'],['Cannot change received payment','المبلغ مسجل كمستلم. لا يمكن تحويله إلى غير مدفوع بدون تصحيح موثق.'],['Cannot change a paid transaction recipient','لا يمكن تغيير مستلم دفعة مسجلة بدون مراجعة.'],['Cannot clear recorded commission','العمولة مستلمة ومسجلة؛ لا يمكن مسح استلامها.'],['Choose payment recipient','اختاري جهة استلام دفعة العميل.'],['No permission','ما عندج صلاحية لتعديل الحسابات.'],['Invalid amount','المبلغ غير صحيح أو أكبر من المتبقي.']];return rules.find(r=>text.includes(r[0]))?.[1]||text;}
 function hydrate(){if(!snapshot)return;db.staff=snapshot.employees||[];db.providers=(snapshot.providers||[]).map(p=>({...p,type:p.provider_type,feeType:p.default_fee_type||'percent',feeValue:Number(p.default_fee_value||0),services:(snapshot.services||[]).filter(s=>String(s.provider_id)===String(p.id)).map(s=>s.name)}));db.cases=snapshot.cases.map(c=>({...c,providerId:c.provider_id,service:c.service_name,amount:Number(c.total_amount),staff:db.staff.find(e=>String(e.id)===String(c.employee_id))?.name||'',providerPaid:Number(c.main_provider_paid||0),clientPaidAmount:Number(c.main_paid_recorded||0),schedule:[]}));db.followups=snapshot.followups||[];}
-async function refresh(){const previous=loading;const job=(async()=>{if(previous){try{await previous}catch(e){}}const next=await rpc('test_finance_snapshot');const projected=F.project(next);await loadSeptemberReviews();await loadPeriodSettlements();await loadRecordedPayments();await loadMonthlyTargets();await epLoadTargets();snapshot=next;model=projected;hydrate();render();return next;})();loading=job;try{return await job}finally{if(loading===job)loading=null}}
+async function refresh(){const previous=loading;const job=(async()=>{if(previous){try{await previous}catch(e){}}const next=await rpc('test_finance_snapshot');const projected=F.project(next);await loadSeptemberReviews();await loadPeriodSettlements();await loadRecordedPayments();await loadMonthlyTargets();await epLoadTargets();await loadWebsiteSources();snapshot=next;model=projected;hydrate();render();return next;})();loading=job;try{return await job}finally{if(loading===job)loading=null}}
 const legacyFollowups=window.renderAutomaticFollowups,legacyCases=window.renderCases,legacyOpen=window.openCaseDetails,legacyShowPage=window.showPage,legacyNewCase=window.openNewCase;
 function linesFor(id){return model?.lines.filter(l=>l.caseId===String(id))||[]}
 function findLine(id,component){return linesFor(id).find(l=>l.component===component)}
@@ -537,7 +562,7 @@ function renderHomeEmployeeOverview(){
 // The archived intake queue is deliberately separate from actionable work.
 function homeFollowupCounts(read){
  const count=id=>{const raw=String(read(id)??'').trim();return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;};
- return {finance:count('fuFinance'),appointments:count('fuAppointments'),missing:count('fuMissing'),intake:count('fuIntake'),urgent:count('kNeedsFollowup')};
+ return {website:count('fuWebsite'),finance:count('fuFinance'),appointments:count('fuAppointments'),missing:count('fuMissing'),intake:count('fuIntake'),urgent:count('kNeedsFollowup')};
 }
 function renderFollowupSummary(){
  const host=el('followups');if(!host||!snapshot||!model)return;
@@ -548,8 +573,8 @@ function renderFollowupSummary(){
  if(!card){card=document.createElement('section');card.id='pawFollowupSummary';card.className='card';card.style.cssText='margin:0 0 16px;min-width:0;padding:clamp(12px,2vw,20px)';const title=host.querySelector('.title');if(title)title.after(card);else host.prepend(card);}
  const counts=homeFollowupCounts(id=>el(id)?.textContent),today=localDate();
  const item=(key,a,b,n,color)=>'<button type="button" data-pau="'+key+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:start;padding:12px;min-width:0;border:1px solid #e0e7f0;border-radius:12px;background:'+color+';color:#17345e;cursor:pointer"><span class="hint">'+html(t(a,b))+'</span><b style="font-size:23px">'+(n??'—')+'</b><small>'+html(t('عرض التفاصيل','View details'))+'</small></button>';
- card.innerHTML='<style>#followups [data-paw-summary-duplicate="true"]{display:none!important}</style><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء الآن','Needs attention now'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><p class="hint" style="margin:6px 0">'+html(t('إجمالي العمليات التي تحتاج متابعة: ','Distinct cases requiring follow-up: '))+'<b>'+(counts.urgent??'—')+'</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+item('finance','الإجراءات المالية المطلوبة','Financial actions required',counts.finance,counts.finance?'#fff0ee':'#f3f6fa')+item('appointments','مواعيد تحتاج متابعة','Appointments requiring follow-up',counts.appointments,'#eff6ff')+item('missing','بيانات مهمة ناقصة','Missing essential information',counts.missing,counts.missing?'#fff2de':'#f3f6fa')+'</div><button type="button" data-pau="intake" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:9px 12px;border:1px solid #e0e7f0;background:#f8fafc;border-radius:10px;color:#526785;cursor:pointer"><span>'+html(t('استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة','Pet information — saved review list'))+'<small style="display:block">'+html(t('ليست من مهام المتابعة العاجلة','Excluded from urgent follow-up tasks'))+'</small></span><b>'+(counts.intake??'—')+'</b></button><p class="hint" style="margin:8px 0 0">'+html(t('قد تظهر العملية في أكثر من فئة؛ الإجمالي يحسب العمليات المختلفة.','A case can appear in more than one category; the total counts distinct cases.'))+'</p>';
- const destinations={finance:'followupFinanceList',appointments:'followupAppointmentList',missing:'followupMissingList',intake:'followupIntakeDetails'};
+ card.innerHTML='<style>#followups [data-paw-summary-duplicate="true"]{display:none!important}</style><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء الآن','Needs attention now'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><p class="hint" style="margin:6px 0">'+html(t('إجمالي العمليات التي تحتاج متابعة: ','Distinct cases requiring follow-up: '))+'<b>'+(counts.urgent??'—')+'</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+ (mayWrite()?item('website','طلبات الموقع الإلكتروني','Website requests',counts.website,'#fff5d6'):'')+item('finance','الإجراءات المالية المطلوبة','Financial actions required',counts.finance,counts.finance?'#fff0ee':'#f3f6fa')+item('appointments','مواعيد تحتاج متابعة','Appointments requiring follow-up',counts.appointments,'#eff6ff')+item('missing','بيانات مهمة ناقصة','Missing essential information',counts.missing,counts.missing?'#fff2de':'#f3f6fa')+'</div><button type="button" data-pau="intake" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:9px 12px;border:1px solid #e0e7f0;background:#f8fafc;border-radius:10px;color:#526785;cursor:pointer"><span>'+html(t('استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة','Pet information — saved review list'))+'<small style="display:block">'+html(t('ليست من مهام المتابعة العاجلة','Excluded from urgent follow-up tasks'))+'</small></span><b>'+(counts.intake??'—')+'</b></button><p class="hint" style="margin:8px 0 0">'+html(t('قد تظهر العملية في أكثر من فئة؛ الإجمالي يحسب العمليات المختلفة.','A case can appear in more than one category; the total counts distinct cases.'))+'</p>';
+ const destinations={website:'followupWebsiteSection',finance:'followupFinanceList',appointments:'followupAppointmentList',missing:'followupMissingList',intake:'followupIntakeDetails'};
  oldStats?.setAttribute('data-paw-summary-duplicate','true');
  card.querySelectorAll('[data-pau]').forEach(b=>{b.setAttribute('aria-controls',destinations[b.dataset.pau]);b.onclick=()=>{const key=b.dataset.pau;const node=el(destinations[key]);if(!node)return;if(key==='intake')node.open=true;node.style.scrollMarginTop='120px';node.scrollIntoView({block:'start',behavior:'auto'});};});
 }
@@ -785,7 +810,7 @@ window.pawOpenArchivedForm=function(id){
  else window.openCaseDetails(id);
 };
 function renderIncompleteFormArchive(){
- formArchiveRows=(snapshot?.cases||[]).map(c=>({c,issues:incompleteFormIssues(c)}))
+ formArchiveRows=(snapshot?.cases||[]).filter(c=>!websiteCase(c)).map(c=>({c,issues:incompleteFormIssues(c)}))
    .filter(x=>x.issues.length>0)
    .sort((a,b)=>Number(b.c.id)-Number(a.c.id));
  set('fuIntake',formArchiveRows.length);
@@ -821,6 +846,7 @@ function renderFollowups(){
    Number(c.total_amount||0)>0 || c.client_paid===true);
  if(legacyFollowups)legacyFollowups();
  renderIncompleteFormArchive();
+ const websiteRows=renderWebsiteQueue();
  renderSeptemberReviews();
 
  const financialReviewIssues=new Set([
@@ -870,7 +896,7 @@ function renderFollowups(){
  const importantIds=new Set([...importantBookings.map(c=>String(c.id)),...lines.map(l=>l.caseId)]);
  set('fuFinance',importantIds.size);
  // Badge counts only work requiring immediate attention; form-only intake is separate.
- const pending=new Set(importantIds);
+ const pending=W?W.pendingIds([...importantIds],websiteRows):new Set(importantIds);
  for(const id of ['followupAppointmentList','followupMissingList']){
    el(id)?.querySelectorAll('[onclick]').forEach(b=>{
      const m=b.getAttribute('onclick')?.match(/\('([^']+)'/);
@@ -888,10 +914,8 @@ function renderCases(){
  const q=v('caseSearch').toLowerCase(),pf=v('caseProviderFilter')||'all',sf=v('caseStatusFilter')||'all',origin=v('caseSourceFilter')||'all';
  const rows=snapshot.cases.slice().reverse().filter(c=>{
   const ls=linesFor(c.id),s=F.summarize(ls);
-  if(origin==='booking'&&!['booking_form','booking_form_test'].includes(c.source))return false;
-  if(origin==='pet_information_form'&&c.source!=='pet_information_form')return false;
-  if(origin==='other'&&['booking_form','booking_form_test','pet_information_form'].includes(c.source))return false;
-  if(q&&![caseCode(c.id),c.client_name,c.client_phone,...ls.map(l=>providerName(l.providerId)),...ls.map(l=>l.service),c.pet_type,c.breed,c.requested_service,c.service_name,typeof sourceLabel==='function'?sourceLabel(c.source):c.source,db.staff.find(e=>String(e.id)===String(c.employee_id))?.name].join(' ').toLowerCase().includes(q))return false;
+  if(mayWrite()&&websiteIds!==null&&W){if(!W.sourceMatches(c,origin,websiteIds))return false;}else{if(origin==='website')return false;if(origin==='booking'&&!['booking_form','booking_form_test'].includes(c.source))return false;if(origin==='pet_information_form'&&c.source!=='pet_information_form')return false;if(origin==='other'&&['booking_form','booking_form_test','pet_information_form'].includes(c.source))return false;}
+  if(q&&![caseCode(c.id),c.client_name,c.client_phone,...ls.map(l=>providerName(l.providerId)),...ls.map(l=>l.service),c.pet_type,c.breed,c.requested_service,c.service_name,websiteSource(c),db.staff.find(e=>String(e.id)===String(c.employee_id))?.name].join(' ').toLowerCase().includes(q))return false;
   if(pf!=='all'&&!ls.some(l=>l.providerId===pf))return false;
   if(sf==='client_paid'&&(s.unpaid>0n||s.unknownCount))return false;
   if(sf==='client_unpaid'&&s.unpaid===0n&&!s.unknownCount)return false;
@@ -904,10 +928,10 @@ function renderCases(){
   const ls=linesFor(c.id),s=F.summarize(ls),employee=db.staff.find(e=>String(e.id)===String(c.employee_id));
   const clientTasks=isArchivedHistoricalCaseForTable(c)?[]:ls.filter(l=>l.action==='client_paid'||l.unknown);
   const partnerTasks=isArchivedHistoricalCaseForTable(c)?[]:ls.filter(l=>l.action==='provider_paid'||l.action==='commission_received'||(!l.action&&l.issues.length));
-  const isUnpricedIntake=['booking_form','pet_information_form'].includes(c.source)&&Number(c.total_amount||0)<=0;
+  const isUnpricedIntake=['booking_form','booking_form_test','pet_information_form'].includes(c.source)&&Number(c.total_amount||0)<=0;
   const paidText=s.unpaid>0n&&s.paid>0n&&!isUnpricedIntake?t('مدفوع جزئياً','Partially paid'):t(isUnpricedIntake?'السعر غير محدد':s.unknownCount?'نقل غير مؤكد':s.unpaid>0n?'غير مدفوع':'تم السداد');
   const button='<button class="btn soft" onclick="openCaseDetails(\''+c.id+'\')"><!--paw-i18n-->فتح العملية</button>';
-  return '<tr><td>'+caseCode(c.id)+'</td><td>'+html(c.client_name)+'</td><td>'+html(t(c.pet_type||'—'))+'</td><td>'+html(c.breed||'—')+'</td><td>'+yesNo(c.vaccinated)+'</td><td>'+yesNo(c.microchipped)+'</td><td>'+ls.map(l=>html(providerName(l.providerId))).join('<br>')+'</td><td>'+ls.map(l=>html(t(l.service))).join('<br>')+'</td>'+['total','paw','provider'].map(k=>'<td>'+cash(s[k])+'</td>').join('')+'<td><span class="status '+(isUnpricedIntake?'partial':s.unpaid>0n||s.unknownCount?'unpaid':'paid')+'">'+paidText+'</span></td><td>'+html(c.client_due_date||'—')+'</td><td>'+t('لنا: ','Due to us: ')+cash(s.ours)+'<br>'+t('علينا: ','Due from us: ')+''+cash(s.theirs)+(s.issueCount?'<br><span class="hint"><!--paw-i18n-->يحتاج مراجعة</span>':'')+'</td><td>'+html(employee?.name||'—')+'<br>'+html(t(typeof sourceLabel==='function'?sourceLabel(c.source):c.source||''))+'</td><td><span class="hint">'+html(window.PawI18n?.workflow(c.workflow_status)||c.workflow_status||'new_request')+'</span><br>'+button+'</td><td>'+clientTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td><td>'+partnerTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td></tr>';
+  return '<tr><td>'+caseCode(c.id)+'</td><td>'+html(c.client_name)+'</td><td>'+html(t(c.pet_type||'—'))+'</td><td>'+html(c.breed||'—')+'</td><td>'+yesNo(c.vaccinated)+'</td><td>'+yesNo(c.microchipped)+'</td><td>'+ls.map(l=>html(providerName(l.providerId))).join('<br>')+'</td><td>'+ls.map(l=>html(t(l.service))).join('<br>')+'</td>'+['total','paw','provider'].map(k=>'<td>'+cash(s[k])+'</td>').join('')+'<td><span class="status '+(isUnpricedIntake?'partial':s.unpaid>0n||s.unknownCount?'unpaid':'paid')+'">'+paidText+'</span></td><td>'+html(c.client_due_date||'—')+'</td><td>'+t('لنا: ','Due to us: ')+cash(s.ours)+'<br>'+t('علينا: ','Due from us: ')+''+cash(s.theirs)+(s.issueCount?'<br><span class="hint"><!--paw-i18n-->يحتاج مراجعة</span>':'')+'</td><td>'+html(employee?.name||'—')+'<br>'+html(websiteSource(c))+'</td><td><span class="hint">'+html(window.PawI18n?.workflow(c.workflow_status)||c.workflow_status||'new_request')+'</span><br>'+button+'</td><td>'+clientTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td><td>'+partnerTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td></tr>';
  }).join('')||'<tr><td colspan="18"><!--paw-i18n-->لا توجد عمليات</td></tr>';
 }
 
@@ -935,7 +959,7 @@ function calBuild(snap,fin,today){
   if(done){add(c,'completed',c.appointment_at||c.service_date,'complete:'+c.id);}
   else if(c.appointment_at){add(c,'booking',c.appointment_at,'booking:'+c.id,{confirmed:c.workflow_status==='provider_confirmed'});}
   else if(c.preferred_date){add(c,'booking',c.preferred_date,'preferred:'+c.id,{preferred:true});}
-  else if(c.service_date){add(c,'booking',c.service_date,'service:'+c.id,{dateOnly:true});}
+  else if(c.service_date&&!websiteCase(c)){add(c,'booking',c.service_date,'service:'+c.id,{dateOnly:true});}
   if(c.transport_at&&c.transport_provider_id)add(c,'transport',c.transport_at,'transport:'+c.id,{providerId:String(c.transport_provider_id),direction:c.transport_direction||'',completed:done});
   if(!done&&c.appointment_reminder_at){const at=new Date(c.appointment_reminder_at),followed=c.appointment_followed_up_at?new Date(c.appointment_followed_up_at):null;if(!followed||at>followed)add(c,'followup',c.appointment_reminder_at,'reminder:'+c.id,{reminder:true});}
  }
@@ -982,7 +1006,7 @@ function renderCalendar(){
  const provider=(snapshot.providers||[]).find(p=>String(p.id)===e.providerId)?.name||t('غير محدد','Unspecified');
  const employee=(snapshot.employees||[]).find(p=>String(p.id)===e.employeeId)?.name||t('غير محدد','Unassigned');
  const desc=e.kind==='payment'?cash(e.amount)+(e.overdue?' · '+t('متأخرة','Overdue'):''):e.kind==='followup'?(e.reason||t('تذكير بالموعد','Appointment reminder')):e.kind==='transport'?(e.direction==='pickup'?t('استلام','Pickup'):e.direction==='dropoff'?t('توصيل','Drop-off'):e.direction==='both'?t('استلام وتوصيل','Pickup & drop-off'):t('نقل','Transport')):e.preferred?t('موعد مفضل غير مؤكد','Preferred date, unconfirmed'):e.dateOnly?t('تاريخ خدمة بلا وقت','Service date, no time'):e.kind==='booking'?(e.confirmed?t('موعد مؤكد','Confirmed appointment'):t('موعد مسجل','Recorded appointment')):t('خدمة مكتملة','Service completed');
- return '<div class="cal-event"><span class="cal-mark" style="background:'+calKinds[e.kind][2]+'"></span><div class="cal-info"><b>'+html(e.client||t('بدون اسم','Unnamed'))+'</b><small>'+html(kindLabel(e.kind)+' · '+(e.time||t('بدون وقت محدد','No time specified')))+'</small><small>'+html([e.service,provider,employee,caseCode(e.caseId)].filter(Boolean).join(' · '))+'</small><small class="'+(e.overdue?'cal-overdue':'')+'">'+html(desc)+'</small></div><button class="cal-btn" type="button" data-cal-case="'+html(e.caseId)+'" data-cal-event="'+html(e.kind)+'">'+html(e.kind==='payment'&&mayWrite()?t('الدفعة','Payment'):t('فتح','Open'))+'</button></div>';
+ return '<div class="cal-event"><span class="cal-mark" style="background:'+calKinds[e.kind][2]+'"></span><div class="cal-info"><b>'+html(e.client||t('بدون اسم','Unnamed'))+'</b><small>'+html(kindLabel(e.kind)+' · '+(e.time||t('بدون وقت محدد','No time specified')))+'</small><small>'+html([e.service,provider,employee,websiteIds?.has(String(e.caseId))?t('الموقع الإلكتروني','Website'):'',caseCode(e.caseId)].filter(Boolean).join(' · '))+'</small><small class="'+(e.overdue?'cal-overdue':'')+'">'+html(desc)+'</small></div><button class="cal-btn" type="button" data-cal-case="'+html(e.caseId)+'" data-cal-event="'+html(e.kind)+'">'+html(e.kind==='payment'&&mayWrite()?t('الدفعة','Payment'):t('فتح','Open'))+'</button></div>';
  };
  let last='',agenda='';for(const e of display){if(e.day!==last&&(calView!=='month'||calWholeMonth)){last=e.day;agenda+='<div class="cal-group">'+html(labelDay(e.day))+'</div>';}agenda+=eventHtml(e);}
  const overdue=filtered.filter(e=>e.kind==='payment'&&e.overdue);

@@ -42,6 +42,60 @@
     await script('customer-phone-lookup.js?v=20261125-i18n3');
     window.PAW_FINANCE_VERSION='3.4';
     overlay.remove();
+    // TEST only. The table policy also checks the employee's case visibility.
+    function websiteAlerts(){
+      const auth=window.PAWAPP_AUTH, client=auth?.client;
+      if(!auth?.user?.id||!['admin','operations'].includes(auth.access?.role)||location.pathname.includes('/live/')||client?.supabaseUrl!=='https://fccvnotgsmxirhztveai.supabase.co')return;
+      const key='paw:test:web:read:'+auth.user.id;
+      const panel=document.createElement('aside');
+      panel.setAttribute('role','status');
+      panel.style.cssText='position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(94vw,395px);z-index:19000;display:flex;gap:8px;padding:10px;background:#073d7e;color:white;border-radius:16px;box-shadow:0 6px 18px #1233;align-items:center';
+      const view=document.createElement('button'),dismiss=document.createElement('button');
+      view.className='btn primary';view.style.cssText='flex:1;color:#073d7e;background:#ffe238;white-space:normal';
+      dismiss.className='btn soft';dismiss.textContent=t('قرأت','Read');
+      panel.append(view,dismiss);
+      let alerts=[],seen=[],busy=false,opening=false;
+      try{seen=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(seen))seen=[]}catch{}
+      const active=()=>window.PAWAPP_AUTH?.user?.id===auth.user.id&&document.visibilityState==='visible'&&!document.querySelector('.modalBg.show');
+      function draw(){
+        const first=alerts[0];
+        if(!active()||!first){panel.remove();return}
+        view.textContent=t('طلب موقع تجريبي','TEST web request')+' #'+first.case_id+(first.has_photo?t(' مع صورة',' with photo'):'')+' · '+t('فتح','Open')+(alerts.length>1?' ('+alerts.length+')':'');
+        if(!panel.isConnected)document.body.append(panel);
+      }
+      function read(id){
+        seen=[id,...seen].slice(0,100);
+        try{localStorage.setItem(key,JSON.stringify(seen))}catch{}
+        alerts=alerts.filter(a=>a.case_id!==id);draw();
+      }
+      dismiss.onclick=()=>{if(!opening&&alerts.length)read(alerts[0].case_id)};
+      view.onclick=async()=>{
+        if(!active()||opening||!alerts.length)return;
+        const id=alerts[0].case_id;
+        opening=true;view.disabled=true;
+        try{
+          await window.loadData();
+          if(!active())return;
+          window.openCaseDetails(id);
+          if(document.querySelector('.modalBg.show'))read(id);
+        }catch{view.textContent=t('تعذّر الفتح، جرّب مرة ثانية','Unable to open, tap to retry')}
+        finally{opening=false;view.disabled=false}
+      };
+      async function poll(){
+        if(!active()){panel.remove();return}
+        if(busy||opening)return;
+        busy=true;
+        try{
+          const {data,error}=await client.from('test_web_alerts').select('case_id,has_photo,created_at').order('created_at',{ascending:false}).limit(30);
+          if(error){panel.remove();return}
+          alerts=data.filter(a=>!seen.includes(a.case_id));draw();
+        }catch{panel.remove()}finally{busy=false}
+      }
+      document.addEventListener('visibilitychange',poll);
+      setInterval(poll,15000);poll();
+    }
+    websiteAlerts();
+
     // Keep new form submissions reflected in staff counts without reloading during active editing.
     let testRefreshBusy=false;
     async function refreshTestIntake(){

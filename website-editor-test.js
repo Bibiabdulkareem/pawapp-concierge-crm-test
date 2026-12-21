@@ -16,7 +16,8 @@ function setupWebsitePage(auth,dialog,launch,shell,load){
   main.append(dialog);dialog.append(shell);
   shell.style.cssText='width:100%;min-width:0;max-width:none;min-height:65vh;';
   const open=()=>{if(window.PAWAPP_AUTH?.user?.id!==userId)return;
-   if(!dialog.classList.contains('active')){oldPage=main.querySelector('.page.active');oldNav=nav.querySelector('.nav.active');}
+   if(dialog.classList.contains('active'))return;
+   oldPage=main.querySelector('.page.active');oldNav=nav.querySelector('.nav.active');
    main.querySelectorAll('.page.active').forEach(p=>p.classList.remove('active'));
    nav.querySelectorAll('.nav.active').forEach(p=>p.classList.remove('active'));
    dialog.classList.add('active');launch.classList.add('active');main.scrollTop=0;window.scrollTo(0,0);load();
@@ -141,7 +142,7 @@ panel.addEventListener("change",async e=>{
  }catch{e.target.value='';$('#msg').textContent='تعذّر تجهيز الصورة. اختاري صورة أصغر.'}finally{busy=false}
 })
 panel.addEventListener("click",async e=>{
- const action=e.target.dataset.act;if(!action||busy)return
+ const action=e.target.closest('[data-act]')?.dataset.act;if(!action||busy)return
  const [op,id]=action.split(':')
  busy=true
  try{

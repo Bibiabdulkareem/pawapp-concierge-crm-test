@@ -41,6 +41,7 @@
     try{await script('marketing-ui.js?v=20261219-campaign-flow1');}catch(e){console.warn('Optional marketing module unavailable',e);}
     await window.loadData();
     await window.PawFinanceInstall();
+    try{await script('forms-share-test.js?v=20261222-1');window.PawFormsShare?.install();}catch(e){console.warn('TEST forms sharing unavailable',e);}
     await script('customer-phone-lookup.js?v=20261125-i18n3');
     window.PAW_FINANCE_VERSION='3.4';
     overlay.remove();

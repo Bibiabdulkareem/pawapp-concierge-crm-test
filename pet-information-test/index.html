@@ -87,11 +87,11 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:0 18px 24px}
 <section>
 <div class="heading"><span class="num">1</span><h2 data-t="ownerHeading">بيانات صاحب الحيوان</h2></div>
 <div class="fields">
-<div class="field full"><label for="ownerName"><span data-t="ownerName">الاسم الكامل</span> <span class="required">*</span></label><input id="ownerName" name="ownerName" autocomplete="name" maxlength="100" required></div>
-<div class="field"><label for="phone"><span data-t="phone">رقم الهاتف</span> <span class="required">*</span></label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="5XXXXXXX" maxlength="16" required><small class="help" data-t="phoneHelp">رقم كويتي من 8 أرقام</small></div>
-<div class="field"><label for="civilId"><span data-t="civilId">الرقم المدني</span> <span class="required">*</span></label><input id="civilId" name="civilId" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="12 digits" required><small class="help" data-t="civilHelp">12 رقماً</small></div>
+<div class="field full"><label for="ownerName"><span data-t="ownerName">الاسم الكامل</span> <span class="required">*</span></label><input id="ownerName" name="ownerName" autocomplete="off" maxlength="100" required></div>
+<div class="field"><label for="phone"><span data-t="phone">رقم الهاتف</span> <span class="required">*</span></label><input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="000000XX" maxlength="16" required><small class="help" data-t="phoneHelp">رقم وهمي 000000XX</small></div>
+<div class="field"><label for="civilId"><span data-t="civilId">الرقم المدني</span> <span class="required">*</span></label><input id="civilId" name="civilId" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="000000000000" required><small class="help" data-t="civilHelp">000000000000 فقط</small></div>
 <div class="field full"><label for="area"><span data-t="area">المنطقة</span> <span class="required">*</span></label><input id="area" name="area" maxlength="80" required></div>
-<div class="field full"><label for="address"><span data-t="address">العنوان الكامل للزيارة</span> <span class="required">*</span></label><textarea id="address" name="address" rows="5" minlength="12" maxlength="600" data-t-ph="addressPlaceholder" placeholder="المحافظة، المنطقة، القطعة، الشارع، رقم البيت، الدور/الشقة إن وجد" required></textarea><p class="help" data-t="addressHelp">يرجى كتابة العنوان كاملاً. بعد إرسال الطلب، دز لنا اللوكيشن (الموقع) بنفس محادثة الواتساب لتسهيل الوصول.</p></div>
+<div class="field full"><label for="address"><span data-t="address">العنوان الكامل للزيارة</span> <span class="required">*</span></label><textarea id="address" name="address" rows="5" minlength="12" maxlength="600" data-t-ph="addressPlaceholder" placeholder="المحافظة، المنطقة، القطعة، الشارع، رقم البيت، الدور/الشقة إن وجد" required></textarea><p class="help" data-t="addressHelp">يرجى كتابة عنوان وهمي للاختبار.</p></div>
 </div>
 </section>
 <section>
@@ -149,10 +149,10 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:0 18px 24px}
 </div>
 <p class="help" data-t="appointmentHelp">الزيارة لا تتأكد إلا بعد التواصل مع العميل والتنسيق مع العيادة.</p>
 </section>
-<section><label class="consent"><input type="checkbox" id="consent" required><span data-t="consent">أوافق على إرسال بياناتي، بما فيها الرقم المدني، إلى شركة باو أب عبر واتساب لغرض استكمال إجراءات رخصة الكلب وتنسيق الموعد، وأفهم أن السعر والموعد غير مؤكدين حالياً.</span></label>
+<section><label class="consent"><input type="checkbox" id="consent" required><span data-t="consent">أؤكد أن البيانات وهمية وتُحفظ في نظام PawApp TEST فقط.</span></label>
 <p class="error" id="error" role="alert"></p>
-<button type="submit" class="submit" data-t="send">الانتقال إلى واتساب لإرسال الطلب</button>
-<p class="help" style="margin-top:10px;text-align:center" data-t="sendHelp">يفتح واتساب برسالة جاهزة. اضغط «إرسال» بنفسك لإتمام الطلب، وبعدها دز اللوكيشن (الموقع) بنفس المحادثة.</p>
+<button type="submit" class="submit" data-t="send">حفظ طلب تجريبي</button>
+<p class="help" style="margin-top:10px;text-align:center" data-t="sendHelp">يتم الحفظ في TEST فقط. لا تُرسل أي رسالة.</p>
 </section>
 </form>
 <footer>© PawApp — شركة باو أب</footer>
@@ -167,7 +167,7 @@ en:{
 title:'TEST | Complete Your Pet Information',testBanner:'TEST only: fictional data. Use a phone beginning 000000 followed by two digits and dummy Civil ID 000000000000. Do not enter real information.',
 subtitle:'Enter your details and your dog’s information, then choose your preferred appointment. PawApp will coordinate with the veterinary clinic.',
 notice:'Your date and time are a request, not a confirmed booking. PawApp will discuss the price with you after reviewing your dog’s needs. No payment is collected here.',
-ownerHeading:'Dog owner information',ownerName:'Full name',phone:'Phone number',phoneHelp:'Kuwait number, 8 digits',civilId:'Civil ID',civilHelp:'12 digits',area:'Area',address:'Full visit address',addressPlaceholder:'Governorate, area, block, street, house number, floor/apartment (if applicable)',addressHelp:'Enter a fictional test address.',
+ownerHeading:'Dog owner information',ownerName:'Full name',phone:'Phone number',phoneHelp:'Dummy phone 000000XX',civilId:'Civil ID',civilHelp:'Dummy ID 000000000000',area:'Area',address:'Full visit address',addressPlaceholder:'Governorate, area, block, street, house number, floor/apartment (if applicable)',addressHelp:'Enter a fictional test address.',
 petHeading:'Dog information',petName:'Dog name',breed:'Dog breed (optional)',age:'Approximate age (optional)',petIdQ:'Do you have a Pet ID for your dog in the PawApp app? *',petIdHelp:'⭐ Priority in appointment coordination for Pet ID customers, plus a special discount for PawApp customers with Pet ID.',
 healthHeading:'Microchip & vaccinations',microQ:'Does your dog have a microchip? *',yes:'Yes',no:'No',unknown:'Not sure',annualQ:'Has your dog received its annual vaccination? *',annualHelp:'(Stamped by a trusted veterinary clinic)',rabiesQ:'Has your dog received the rabies vaccine? *',vaccineDate:'Date of last vaccination (if known)',
 neededHeading:'What does your dog need?',neededHelp:'You can select more than one service.',needChip:'Microchip',needAnnual:'Annual vaccination',needRabies:'Rabies vaccine',needCheckup:'General check-up',needHome:'Home visit',
@@ -177,7 +177,7 @@ errorRequired:'Please fill all required fields and answer all required questions
 ar:{
 title:'TEST | استكمال بيانات حيوان أليف',testBanner:'TEST فقط: استخدم بيانات وهمية، هاتف 000000 متبوع برقمين، ورقم مدني 000000000000. لا ترسل بيانات حقيقية.',subtitle:'عبّ بياناتك وبيانات كلبك، واختار الموعد المفضل. فريق باو أب يتواصل معاك لتنسيق الزيارة مع العيادة.',
 notice:'الموعد المطلوب مبدئي وليس حجزاً مؤكداً. السعر يتم الاتفاق عليه لاحقاً بعد مراجعة احتياجات الكلب. لا يوجد دفع من خلال النموذج.',
-ownerHeading:'بيانات صاحب الكلب',ownerName:'الاسم الكامل',phone:'رقم الهاتف',phoneHelp:'رقم كويتي من 8 أرقام',civilId:'الرقم المدني',civilHelp:'12 رقماً',area:'المنطقة',address:'العنوان الكامل للزيارة',addressPlaceholder:'المحافظة، المنطقة، القطعة، الشارع، رقم البيت، الدور/الشقة إن وجد',addressHelp:'يرجى كتابة عنوان وهمي للاختبار.',
+ownerHeading:'بيانات صاحب الكلب',ownerName:'الاسم الكامل',phone:'رقم الهاتف',phoneHelp:'رقم وهمي 000000XX',civilId:'الرقم المدني',civilHelp:'000000000000 فقط',area:'المنطقة',address:'العنوان الكامل للزيارة',addressPlaceholder:'المحافظة، المنطقة، القطعة، الشارع، رقم البيت، الدور/الشقة إن وجد',addressHelp:'يرجى كتابة عنوان وهمي للاختبار.',
 petHeading:'بيانات الكلب',petName:'اسم الكلب',breed:'سلالة الكلب (اختياري)',age:'العمر التقريبي (اختياري)',petIdQ:'هل عندك Pet ID للكلب داخل تطبيق PawApp؟ *',petIdHelp:'⭐ أولوية في تنسيق الحجوزات لعملاء Pet ID، مع خصم خاص لعملاء PawApp اللي عندهم Pet ID.',
 healthHeading:'المايكروشيب والتطعيمات',microQ:'هل عنده مايكروشيب؟ *',yes:'نعم',no:'لا',unknown:'مو متأكد',annualQ:'هل متطعم التطعيم السنوي؟ *',annualHelp:'(مع ختم عيادة موثوقة)',rabiesQ:'هل أخذ تطعيم السعار (Rabies)؟ *',vaccineDate:'تاريخ آخر تطعيم (إذا معروف)',
 neededHeading:'شنو يحتاج الكلب؟',neededHelp:'تقدر تختار أكثر من خدمة حسب احتياج الكلب.',needChip:'مايكروشيب',needAnnual:'تطعيم سنوي',needRabies:'تطعيم السعار',needCheckup:'فحص عام',needHome:'زيارة منزلية',
@@ -192,7 +192,7 @@ document.querySelectorAll('[data-t-ph]').forEach(el=>{const k=el.getAttribute('d
 $('switchLang').textContent=next==='ar'?'English':'العربية';$('error').classList.remove('active');
 }
 $('switchLang').addEventListener('click',()=>setLang(lang==='ar'?'en':'ar'));
-const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuwait',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
 $('visitDate').min=today();$('vaccineDate').max=today();
 function selected(n){return document.querySelector('input[name="'+n+'"]:checked')?.value||''}
 function showError(key,focus){

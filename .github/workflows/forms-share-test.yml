@@ -1,0 +1,19 @@
+name: Forms TEST isolated browser QA
+on:
+  push:
+    branches: ["qa/forms-share-20261222"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check forms-share-test.js
+      - run: node tests/forms-share.test.mjs
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/forms-share-browser.py

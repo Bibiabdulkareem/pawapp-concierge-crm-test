@@ -1,0 +1,20 @@
+name: TEST clinic editor offline browser QA
+on:
+  push:
+    branches: ["test/web-07-clinic-editor-20261223"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/web-07-clinic-editor-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: node --check website-editor-test.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/web-clinic-editor-browser.py

@@ -57,6 +57,7 @@ def setup(browser, source, width):
     page.add_script_tag(content=source)
     page.locator('nav.bottom [data-p="website"]').click()
     editor=page.locator("#website")
+    editor.locator('[data-act="group:catalog"]').click()
     editor.locator('[data-act="clinic"]').click()
     editor.locator('[data-act="new"]').click()
     return page,editor,errors,unexpected

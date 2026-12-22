@@ -2,7 +2,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.95.0';
 const project='https://fccvnotgsmxirhztveai.supabase.co';
 const origin='https://bibiabdulkareem.github.io';
 Deno.serve(async req=>{
- const h={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'content-type','Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json'};
+ const h={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'content-type, authorization, apikey','Vary':'Origin','Cache-Control':'no-store','Content-Type':'application/json'};
  const reply=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:h});
  if(Deno.env.get('SUPABASE_URL')!==project||req.headers.get('origin')!==origin)return reply({ok:false,error:'test_origin_required'},403);
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:h});

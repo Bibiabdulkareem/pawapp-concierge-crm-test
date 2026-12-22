@@ -21,7 +21,7 @@ with sync_playwright() as p:
         elif url.split("?")[0]==PET_URL:r.fulfill(status=200,content_type="text/html",body=(ROOT/"pet-information-test/index.html").read_text())
         elif url==API:
             if r.request.method=="OPTIONS":
-                r.fulfill(status=204,headers={"Access-Control-Allow-Origin":"https://bibiabdulkareem.github.io","Access-Control-Allow-Headers":"content-type","Access-Control-Allow-Methods":"POST, OPTIONS"})
+                r.fulfill(status=204,headers={"Access-Control-Allow-Origin":"https://bibiabdulkareem.github.io","Access-Control-Allow-Headers":"content-type, authorization, apikey","Access-Control-Allow-Methods":"POST, OPTIONS"})
             else:
                 requests.append(r.request.post_data_json)
                 r.fulfill(status=200,content_type="application/json",headers={"Access-Control-Allow-Origin":"https://bibiabdulkareem.github.io"},body=json.dumps({"ok":True,"case_id":123,"duplicate":False}))

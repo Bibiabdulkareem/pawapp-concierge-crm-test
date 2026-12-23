@@ -1,10 +1,10 @@
 import {createHandler} from './route.mjs';
 import {authorizeSession,createQuota,inferRoute,loadSettings} from './provider.mjs';
-// Disabled until secure provider configuration, processing approval and an approved
-// external usage-limit policy are present. Local quota is only defense in depth.
+// User-provisioned Groq TEST integration. Local quota is defense in depth, not a global cap.
 const settings=loadSettings(k=>Deno.env.get(k));
-settings.enabled=settings.enabled&&Deno.env.get('DR_PAW_EXTERNAL_USAGE_LIMIT_APPROVED')==='true';
-const quota=createQuota();
+// Only the dedicated Groq TEST provider may run here. No paid fallback.
+settings.enabled=settings.enabled&&settings.provider==='groq';
+const quota=createQuota({perMinute:4,perDay:60});
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuwait',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 Deno.serve(createHandler({
  settings,today,

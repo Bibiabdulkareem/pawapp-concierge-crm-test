@@ -1,1 +1,30 @@
 const assert=require('node:assert/strict');const fs=require('node:fs');const html=fs.readFileSync('index.html','utf8');const boot=fs.readFileSync('finance-entry.js','utf8');assert(html.includes('<section id="pawPetIdAccounting" hidden></section>'),'missing Pet ID report host');assert(boot.includes('pet-id-accounting-ui.js')&&boot.includes('PawPetIdReport.mount()'),'missing authenticated report mount');assert(fs.existsSync('pet-id-accounting-ui.js'),'missing report module');console.log('PASS report host and mount wiring');
+
+/* Execute the actual report navigation function with a minimal offline DOM and fixture identity. */
+const vm=require('node:vm');
+const finance=fs.readFileSync('finance-ui.js','utf8');
+const start=finance.indexOf('function renderSmartReports(){');
+const end=finance.indexOf('\nfunction render(){',start);
+assert(start>=0&&end>start,'actual navigation function missing');
+const source=finance.slice(start,end);
+const classes=new Set(['active']);
+const host={classList:{toggle:(k,v)=>v?classes.add(k):classes.delete(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)}};
+let buttons=[];
+const tabs={hidden:false,set innerHTML(h){buttons=[...h.matchAll(/data-sr-tab="([^"]+)"/g)].map(x=>({dataset:{srTab:x[1]},onclick:null}));},querySelectorAll:()=>buttons};
+const pane={hidden:true,replaceChildren(){}};
+const pet={hidden:true};
+const els={reports:host,pawSmartTabs:tabs,pawSmartReport:pane,pawPetIdAccounting:pet};
+const auth={user:{id:'fixture'},access:{role:'admin'},client:{supabaseUrl:'https://fccvnotgsmxirhztveai.supabase.co'}};
+let mounts=0;
+const ctx=vm.createContext({window:{PAWAPP_AUTH:auth,PawPetIdReport:{mount:()=>{mounts++;pet.hidden=false}}},location:{pathname:'/'},el:id=>els[id],srInstall:()=>{},srAllowed:()=>['admin','accountant'].includes(auth.access.role),srTab:'accounting',srLast:null,t:(a,b)=>b,html:s=>s,snapshot:null,model:null});
+vm.runInContext(source+'\nrenderSmartReports();',ctx);
+const open=k=>{const b=buttons.find(x=>x.dataset.srTab===k);assert(b,'missing report tab: '+k);b.onclick()};
+assert(buttons.some(x=>x.dataset.srTab==='petid'),'missing Pet ID report navigation tab');
+open('petid');assert(classes.has('sr-petid')&&!classes.has('sr-show')&&pane.hidden&&mounts>0,'Pet ID dedicated view not activated');
+open('smart');assert(classes.has('sr-show')&&!classes.has('sr-petid'),'smart report view regressed');
+open('accounting');assert(!classes.has('sr-show')&&!classes.has('sr-petid'),'accounting view regressed');
+auth.access.role='operations';vm.runInContext('renderSmartReports()',ctx);assert(tabs.hidden&&!classes.has('sr-petid'),'operations sees accounting report tabs');
+auth.access.role='accountant';vm.runInContext('renderSmartReports()',ctx);assert(buttons.some(x=>x.dataset.srTab==='petid'),'accountant missing Pet ID tab');
+auth.client.supabaseUrl='https://example.invalid';vm.runInContext('renderSmartReports()',ctx);assert(!buttons.some(x=>x.dataset.srTab==='petid'),'Pet ID allowed outside TEST');
+assert(finance.includes('#reports.sr-petid>:not(#pawSmartTabs):not(#pawPetIdAccounting)'),'missing scoped Pet ID view CSS');
+console.log('PASS Pet ID integrated report navigation: admin/accountant, three views, TEST-only, no external calls');

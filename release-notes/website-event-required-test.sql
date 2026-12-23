@@ -52,22 +52,7 @@ begin
  else
  if op='publish' then
  published:=item.draft;
- if k='event' and (jsonb_typeof(published->'date') is distinct from 'string' OR coalesce(published->>'date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
- if k='event' and not paw_webtest.event_media_allowed(published) then raise exception 'invalid event gallery or icon';end if;
- if k='clinic' and (coalesce(published->>'phone','')='' or coalesce(published->>'areaAr','')='' or coalesce(published->>'areaEn','')='' or coalesce(jsonb_array_length(published->'pets'),0)=0) then raise exception 'clinic';end if;
- if k='banner' and (coalesce(published->>'photo','')='' or coalesce(published->>'mobile','')='') then raise exception 'banner';end if;
- if k='lost' then
- if not exists(select 1 from paw_webtest.inbox where consent AND service='lost-and-found' and case_id::text=published->>'case') then raise exception 'consent';end if;
- if not paw_webtest.lost_public_allowed(published) then raise exception 'lost publication: remove private details and unsupported fields';end if;
- -- Retain consent reference in the private publication snapshot only.
- end if;
- end if;
- update paw_webtest.items set visible=published,rev=rev+1,updated=now() where id=rid returning * into item;
- end if;
- insert into paw_webtest.audit(actor,action,id,rev) values(auth.uid(),op,rid,item.rev);
- return jsonb_build_object('id',rid,'rev',item.rev);
-end$function$
- OR NOT coalesce(pg_catalog.pg_input_is_valid(published->>'date','date'),false) OR EXISTS (SELECT 1 FROM unnest(ARRAY['storyAr','storyEn','venueAr','venueEn']) AS required(field) WHERE jsonb_typeof(published->required.field) IS DISTINCT FROM 'string' OR coalesce(published->>required.field,'') !~ '[^[:space:]]')) then raise exception 'event_required' using errcode='22023';end if;
+ if k='event' and (jsonb_typeof(published->'date') is distinct from 'string' OR coalesce(published->>'date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' OR NOT coalesce(pg_catalog.pg_input_is_valid(published->>'date','date'),false) OR EXISTS (SELECT 1 FROM unnest(ARRAY['storyAr','storyEn','venueAr','venueEn']) AS required(field) WHERE jsonb_typeof(published->required.field) IS DISTINCT FROM 'string' OR coalesce(published->>required.field,'') !~ '[^[:space:]]')) then raise exception 'event_required' using errcode='22023';end if;
  if k='event' and not paw_webtest.event_media_allowed(published) then raise exception 'invalid event gallery or icon';end if;
  if k='clinic' and (coalesce(published->>'phone','')='' or coalesce(published->>'areaAr','')='' or coalesce(published->>'areaEn','')='' or coalesce(jsonb_array_length(published->'pets'),0)=0) then raise exception 'clinic';end if;
  if k='banner' and (coalesce(published->>'photo','')='' or coalesce(published->>'mobile','')='') then raise exception 'banner';end if;

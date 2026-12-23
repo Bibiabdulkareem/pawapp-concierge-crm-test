@@ -80,7 +80,7 @@ function rememberTurn(q,a){turns.push({q,a});if(turns.length>30)turns.shift();}
 function parseChat(raw){const p=parseQuestion(raw,month,api.today());if(p.key)return p;
  const q=questionKey(raw);
  if(contextKey&&/^(?:و|اما )?(?:الشهر اللي طاف|الشهر الماضي|الشهر السابق|هذا الشهر|هالشهر|الشهر الحالي|شهر [0-9٠-٩]+|and last month|and this month|last month|this month|and month [0-9]+)$/.test(q)){
-  const canonical=q.replace(/^(?:و|اما |and )/,'');const base={completed:'completed cases',pending:'pending cases',cancelled:'cancelled cases',cases:'cases',earned:'earned share',collected:'collected share',summary:'summary',customers:'new and returning customers',target:'monthly target',provider:'top clinic',services:'top service',staff:'staff performance',tasks:'staff tasks',marketing:'marketing sources',bookings:'bookings needed',review:'financial review'}[contextKey];
+  const canonical=q.replace(/^(?:و|اما |and )/,'');const base={completed:'completed cases',pending:'pending cases',cancelled:'cancelled cases',cases:'cases',earned:'earned share',earnings:'earnings overview',collected:'collected share',summary:'summary',customers:'new and returning customers',target:'monthly target',provider:'top clinic',services:'top service',staff:'staff performance',tasks:'staff tasks',marketing:'marketing sources',bookings:'bookings needed',review:'financial review'}[contextKey];
   if(base){const next=parseQuestion(base+' '+canonical,month,api.today());if(next.key)return next;}
  }
  return p;
@@ -98,6 +98,7 @@ function response(key,r){
  case 'pending':lines=[t('العمليات قيد التنفيذ: ','Cases in progress: ')+r.stats.pending];break;
  case 'cancelled':lines=[t('العمليات الملغاة: ','Cancelled cases: ')+r.stats.cancelled];break;
  case 'value':lines=[t('إجمالي قيمة الخدمات المكتملة: ','Completed service value: ')+money(r.total.total),t('يشمل حصة مقدم الخدمة وحصة PawApp، وليس صافي الربح.','Includes provider and PawApp shares, not net profit.')];break;
+ case 'earnings':lines=[t('من العمليات المكتملة والمؤهلة مالياً في الكونسيرج:','From completed, financially eligible Concierge cases:'),t('حصة PawApp المكتسبة: ','Earned PawApp share: ')+money(r.total.paw),t('حصة PawApp المحصّلة حسب النظام: ','Collected PawApp share per system: ')+money(r.total.pawCollected),t('إجمالي قيمة الخدمات (يشمل حصة مقدمي الخدمة): ','Total service value (including provider shares): ')+money(r.total.total),t('الحصة غير المحصلة: ','Remaining earned share: ')+money(r.remaining),t('هذه الأرقام حسب تاريخ الخدمة وليست صافي الربح. سجل المصاريف والإيرادات الكاملة غير متاح لحساب صافي الربح.','Figures use service dates and are not net profit. A complete expense and company revenue ledger is unavailable.')];if(r.issues)lines.push(t('عمليات تحتاج مراجعة مالية: ','Cases requiring finance review: ')+r.issues);break;
  case 'earned':lines=[t('حصة PawApp المكتسبة: ','Earned PawApp share: ')+money(r.total.paw),t('ليست صافي الربح.','This is not net profit.')];break;
  case 'collected':lines=[t('المحصّل حسب نموذج النظام: ','Collected per system model: ')+money(r.total.pawCollected),t('الحصة المتبقية: ','Remaining share: ')+money(r.remaining)];if(r.excess)lines.push(t('المحصّل يتجاوز المكتسب؛ يلزم مراجعة.','Collected exceeds earned; review needed.'));break;
  case 'target':lines=r.target?[t('الهدف: ','Target: ')+money(r.goal),t('المتبقي: ','Remaining: ')+money(r.target.remaining),t('نسبة الإنجاز: ','Achievement: ')+(Number.isFinite(r.target.percent)?r.target.percent.toFixed(1)+'%':'—')]: [t('بيانات الهدف غير متاحة.','Target unavailable.')];break;
@@ -137,6 +138,7 @@ function classify(q){
  tasks:['مهام الموظفين','مهام الموظفات','متابعات الموظفين','متابعات الموظفات','staff tasks','employee tasks','employee follow ups'],
  marketing:['مصادر الطلبات','مصادر العملاء','marketing sources','request sources'],
  summary:['ملخص','ملخص الشركة','ملخص اداء الشركة','ملخص الشهر','company summary','summary','overview'],
+ earnings:['earnings overview','ملخص الإيرادات المسجلة','كم طلعنا','جم طلعنا','شكثر طلعنا'],
  earned:['كم حصتنا','كم عمولة pawapp','كم حصة باو اب','حصة pawapp','earned share','pawapp share','كم الحصة المكتسبة'],
  collected:['كم حصلنا','كم محصل','كم تم التحصيل','التحصيل','collected','collected share'],
  target:['كم باقي على الهدف','كم باقي على التارغت','الهدف الشهري','كم تبقى للهدف','monthly target','target'],
@@ -202,7 +204,7 @@ function parseQuestion(raw,selectedMonth,today){
  const key=classify(q);return {key:explicit&&key==='followup'?'':key,month:m};
 }
 function mark(){dlg.querySelectorAll('[data-pa-key]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.paKey===selected)));}
-const modelIntents=new Set(['summary','daily_summary','top_customer','campaign_platforms','cases','completed','pending','cancelled','value','earned','collected','customers','target','provider','services','staff','tasks','marketing','bookings','followup','review','pet_id','profit_loss','greeting','clarify','unavailable']);
+const modelIntents=new Set(['summary','daily_summary','top_customer','campaign_platforms','cases','completed','pending','cancelled','value','earned','earnings','collected','customers','target','provider','services','staff','tasks','marketing','bookings','followup','review','pet_id','profit_loss','greeting','clarify','unavailable']);
 const validMonth=m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)&&m>='2000-01'&&m<=api.today().slice(0,7);
 function specialAnswer(key){
  if(key==='pet_id')return t('تقرير Pet ID موجود في التقارير، لكن سجل دفعات Pet ID الكامل غير مربوط بعد؛ ما أقدر أعطيج إجمالي موثوق.','The Pet ID report is available in Reports, but complete Pet ID payment history is not connected. No reliable totals are available.');
@@ -220,8 +222,18 @@ function requestedScope(query,today){
  if(/(?:^|\s)(?:اليوم|هاليوم|today)(?:\s|$)/.test(q))return {mode:'day',from:today,to:today};
  return null;
 }
+function requestedRelativeMonth(query,today){
+ const q=questionKey(query),now=today.slice(0,7);
+ const current=/(?:^|\s)(?:هالشهر|هذا الشهر|الشهر الحالي|this month|current month)(?:\s|$)/.test(q);
+ const prior=/(?:^|\s)(?:الشهر اللي طاف|الشهر الماضي|الشهر السابق|last month|previous month)(?:\s|$)/.test(q);
+ if(current===prior)return null;
+ if(current)return now;
+ const d=new Date(now+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);return d.toISOString().slice(0,7);
+}
 function requestedMetric(query){
  const q=questionKey(query);
+ const broad=q.replace(/(?:^|\s)(?:في |خلال |عن |حق |for |in |during )?(?:هالشهر|هذا الشهر|الشهر الحالي|الشهر اللي طاف|الشهر الماضي|الشهر السابق|this month|current month|last month|previous month|اليوم|هاليوم|امس|البارح|البارحة|today|yesterday)(?=\s|$)/g,' ').replace(/\s+/g,' ').trim();
+ if(/^(?:(?:ابي|ابغي|عطني|عطيني|قولي|ممكن|لو سمحت)\s+)*(?:(?:جم|كم|شكثر|اشكثر)\s+(?:طلعنا|طلع لنا|دخلنا|دخل لنا|دخل الشركة|دخلنا من الكونسيرج|كسبنا|سوينا فلوس|حققنا ايرادات)|(?:كم|جم)\s+(?:الايرادات|ايراداتنا|دخلنا الاجمالي))$/.test(broad)||/^(?:(?:please|tell me|show me)\s+)*(?:how much did we make|how much have we made|how much did we earn|what did we make|what was our revenue|how much revenue did we generate|our total revenue)$/.test(broad))return 'earnings';
  if(/(?:اكثر|اعلي|افضل|انشط)\s+(?:ال)?(?:عميل|عملاء|زبون|زبائن)(?:\s|$)|(?:most active|most frequent|top|highest repeat)\s+customer/.test(q)&&/متفاعل|تفاعل|طلب|نشاط|active|frequent|repeat|top customer|اكثر عميل/.test(q))return 'top_customer';
  if(/(?:اكثر|اعلي|افضل|اي)\s+(?:ال)?(?:منصه|منصة|منصات)(?:\s|$)/.test(q)&&/حمل|اعلان/.test(q)||/(?:platform|channel).*\b(?:most|highest|number of)\b.*campaigns|(?:most|highest number of)\s+(?:ad )?campaigns.*(?:platform|channel)/.test(q))return 'campaign_platforms';
  return '';
@@ -233,16 +245,16 @@ function explicitlySummary(query,previous){
 }
 async function naturalAsk(query,period){
  if(!authorized()||!dlg.open)return;
- const scope=requestedScope(query,api.today()),metric=requestedMetric(query),previous=modelContext;const stripped=scope?questionKey(query).replace(/(?:^|\s)(?:اليوم|هاليوم|امس|البارح|البارحة|today|yesterday)(?=\s|$)/g,' ').trim():query;const parsed=parseChat(stripped);
+ const scope=requestedScope(query,api.today()),metric=requestedMetric(query),previous=modelContext,explicitMonth=requestedRelativeMonth(query,api.today());const stripped=scope?questionKey(query).replace(/(?:^|\s)(?:اليوم|هاليوم|امس|البارح|البارحة|today|yesterday)(?=\s|$)/g,' ').trim():query;const parsed=parseChat(stripped);
  lastQuestion=query;
  // Do not interpret colloquial profit/loss as earned commission.
  const profit=/ربح|خسر|خساير|صافي|\bprofit\b|\bloss\b|\blost\b/i.test(query);
  const localSpecial=profit?'profit_loss':/(?:pet\s*id|بتس?\s*id|بيت\s*اي\s*دي)/i.test(query)?'pet_id':'';
  // Keep verified structured report requests local. Unrecognized natural language uses
  // the server-side interpreter when configured. No CRM records or chat answers are sent.
- if(metric&&!profit&&!localSpecial){month=scope?scope.from.slice(0,7):parsed.month;period.value=month;return ask(metric,query,scope);}
+ if(metric&&!profit&&!localSpecial){month=scope?scope.from.slice(0,7):(explicitMonth||parsed.month);period.value=month;return ask(metric,query,scope);}
  if(scope&&explicitlySummary(query,previous)&&!profit&&!localSpecial){month=scope.from.slice(0,7);period.value=month;return ask('daily_summary',query,scope);}
- if(parsed.key&&!profit&&!localSpecial){month=scope?scope.from.slice(0,7):parsed.month;period.value=month;return ask(parsed.key,query,scope);}
+ if(parsed.key&&!profit&&!localSpecial){month=scope?scope.from.slice(0,7):(explicitMonth||parsed.month);period.value=month;return ask(parsed.key,query,scope);}
  const ticket=++serial;selected='';contextKey='';mark();
  if(typeof api.interpret==='function'){
   showResult(t('جاري فهم سؤالج…','Understanding your question…'),false);
@@ -253,7 +265,7 @@ async function naturalAsk(query,period){
    if(profit&&r.intent!=='profit_loss')throw Error('Ambiguous financial question');
    if((r.intent==='summary'||r.intent==='daily_summary')&&!explicitlySummary(query,previous))throw Error('Specific question cannot be replaced with summary');
    if(r.intent==='daily_summary'&&!scope)throw Error('Daily period must be explicit');
-   month=scope?scope.from.slice(0,7):r.month;period.value=month;
+   month=scope?scope.from.slice(0,7):(explicitMonth||r.month);period.value=month;
    const special=specialAnswer(r.intent);
    if(special!==null){modelContext={intent:r.intent,month};answer=special;showResult(answer);return;}
    return ask(r.intent,query,scope);

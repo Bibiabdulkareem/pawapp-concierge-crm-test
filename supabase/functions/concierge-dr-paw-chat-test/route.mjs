@@ -1,6 +1,6 @@
 // Pure, dependency-free TEST routing boundary. The model never receives CRM records or executes tools.
 export const ORIGIN='https://bibiabdulkareem.github.io';
-const INTENTS=Object.freeze(['summary','cases','completed','pending','cancelled','earned','collected','customers','target','provider','services','staff','tasks','marketing','bookings','review','pet_id','profit_loss','greeting','clarify','unavailable']);
+const INTENTS=Object.freeze(['summary','cases','completed','pending','cancelled','value','earned','collected','customers','target','provider','services','staff','tasks','marketing','bookings','followup','review','pet_id','profit_loss','greeting','clarify','unavailable']);
 const roles=new Set(['admin','accountant']);
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const monthOK=(m,today)=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)&&m>='2000-01'&&m<=today.slice(0,7);

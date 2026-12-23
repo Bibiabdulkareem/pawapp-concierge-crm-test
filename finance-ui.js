@@ -1763,6 +1763,10 @@ if(typeof fillProviders==='function')fillProviders();if(typeof fillStaff==='func
 try {
  window.PawDashboardAssistant?.({
   allowed:()=>srAllowed()&&!!window.PAWAPP_AUTH?.session,
+  interpret:async(question,context)=>{
+   const a=window.PAWAPP_AUTH;if(!srAllowed()||!a?.session||a.client?.supabaseUrl!=='https://fccvnotgsmxirhztveai.supabase.co'||/\/live(?:\/|$)/i.test(location.pathname))throw Error('Model unavailable');
+   const {data,error}=await a.client.functions.invoke('concierge-dr-paw-chat-test',{body:{question,context}});if(error||!data)throw Error('Model unavailable');return data;
+  },
   today:localDate,cash,refresh,
   goalPercent:(earned,goal)=>epGoalStats(earned,goal).percent,
   report:month=>{

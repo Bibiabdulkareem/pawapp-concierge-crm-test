@@ -1,0 +1,20 @@
+name: TEST Dr Boo conversational workspace QA
+on:
+  push:
+    branches: ["test/dr-boo-chat-20261223"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/dr-boo-chat-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check paw-assistant.js
+      - run: node --check finance-ui.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/dr-boo-chat-browser.py

@@ -15,3 +15,4 @@ jobs:
           persist-credentials: false
       - run: node --check pet-id-accounting-core.js
       - run: node tests/pet-id-accounting-core.cjs
+      - run: node tests/pet-id-accounting-wiring.cjs

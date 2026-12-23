@@ -23,7 +23,7 @@ window.test={refreshes:0,reports:[],fail:false,delay:false,release:null,modelCal
 adapter=r"""
 const api={
  allowed:()=>srAllowed()&&!!window.PAWAPP_AUTH?.session,
- interpret:async (question,context)=>{window.test.modelCalls.push({question,context});if(window.test.forceWrongSummary)return {intent:'summary',month:'2026-12'};if(window.test.modelFail)throw Error('model unavailable');if(question==='تقرير البتس id'||question==='pet iD report please')return {intent:'pet_id',month:'2026-12'};if(question==='جم خسرانة هالشهر؟'||question==='what did we lose this month?')return {intent:'profit_loss',month:'2026-12'};if(question==='عطني تقرير شهر ١٢ كله' || question==='give me the whole December report')return {intent:'summary',month:'2026-12'};throw Error('model unavailable');},
+ interpret:async (question,context)=>{window.test.modelCalls.push({question,context});if(window.test.forceWrongSummary)return {intent:'summary',month:'2026-12'};if(window.test.forceProfit)return {intent:'profit_loss',month:'2026-12'};if(window.test.modelFail)throw Error('model unavailable');if(question==='تقرير البتس id'||question==='pet iD report please')return {intent:'pet_id',month:'2026-12'};if(question==='جم خسرانة هالشهر؟'||question==='what did we lose this month?')return {intent:'profit_loss',month:'2026-12'};if(question==='عطني تقرير شهر ١٢ كله' || question==='give me the whole December report')return {intent:'summary',month:'2026-12'};throw Error('model unavailable');},
  today:()=>'2026-12-16',
  cash:v=>(Number(v)/1000).toFixed(3)+' KWD',
  goalPercent:()=>25,
@@ -133,6 +133,19 @@ with sync_playwright() as p:
     expect(result.locator('.pa-turn').last).not_to_contain_text('25.000 KWD')
     page.evaluate("window.test.forceWrongSummary=false")
    check(tag+' reported daily, top customer and campaign questions',exact_question_answers)
+   def earnings_question():
+    # The observed question was incorrectly classified as net profit/loss.
+    ask('كم عملية مكتملة في شهر ١٠' if lang=='ar' else 'How many completed cases in October','العمليات المكتملة: 8' if lang=='ar' else 'Completed cases: 8','2026-10')
+    page.evaluate("window.test.forceProfit=true")
+    ask('جم هالشهر طلعنا' if lang=='ar' else 'How much did we make this month','25.000 KWD','2026-12')
+    turn=result.locator('.pa-turn').last
+    expect(turn).to_contain_text('10.000 KWD')
+    expect(turn).to_contain_text('100.000 KWD')
+    expect(turn).to_contain_text('صافي الربح' if lang=='ar' else 'net profit')
+    ask('والشهر اللي طاف؟' if lang=='ar' else 'And last month?','25.000 KWD','2026-11')
+    expect(result.locator('.pa-turn').last).to_contain_text('10.000 KWD')
+    page.evaluate("window.test.forceProfit=false")
+   check(tag+' earnings not confused with profit, explicit current month and follow-up',earnings_question)
    def exact_question_permissions():
     page.evaluate("window.PAWAPP_AUTH.access.role='accountant';document.body.dataset.pawRole='accountant'")
     expect(dlg).not_to_be_visible()

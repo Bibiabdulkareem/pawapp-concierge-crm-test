@@ -28,5 +28,13 @@ function report(input,value){
  const summarize=(cs,rs)=>({people:count(cs),newPeople:cs.some(r=>r.paymentKind==='unknown')?null:count(cs.filter(r=>r.paymentKind==='initial')),renewedPeople:cs.some(r=>r.paymentKind==='unknown')?null:count(cs.filter(r=>r.paymentKind==='renewal')),payments:cs.length,refunds:rs.length,gross:format(sum(cs)),refunded:format(sum(rs)),netCollections:format(sum(cs)-sum(rs))});
  return {status:'sample',range,summary:summarize(charges,refunds),byPlan:Object.fromEntries(plans.map(p=>[p,summarize(charges.filter(r=>r.plan===p),refunds.filter(r=>r.plan===p))])),rows};
 }
-return Object.freeze({report,period,format});
+function monthlySummary(input,year){
+ if(typeof year!=='string'||!/^20\d\d$/.test(year))throw Error('invalid_year');
+ return Array.from({length:12},(_,i)=>{
+  const month=year+'-'+String(i+1).padStart(2,'0');
+  const r=report(input,month);
+  return {month,status:r.status,summary:r.summary,byPlan:r.byPlan??null};
+ });
+}
+return Object.freeze({report,period,format,monthlySummary});
 });

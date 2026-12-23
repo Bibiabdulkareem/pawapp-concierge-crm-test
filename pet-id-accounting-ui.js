@@ -43,6 +43,28 @@ function render(){
  const defs=[['people',T('الدافعون (أشخاص)','Unique payers'),summary.people],['monthlyPeople',T('دافعون شهري','Monthly payers'),result.byPlan?.monthly.people],['yearlyPeople',T('دافعون سنوي','Yearly payers'),result.byPlan?.yearly.people],['newPeople',T('دافعون لأول مرة ضمن السجل','Initial-payment payers'),summary.newPeople],['renewedPeople',T('أشخاص جددوا','Renewing payers'),summary.renewedPeople],['payments',T('عدد الدفعات','Payments'),summary.payments],['gross',T('إجمالي المقبوضات (د.ك)','Gross collections (KWD)'),summary.gross],['refunded',T('الاستردادات (د.ك)','Refunds (KWD)'),summary.refunded],['netCollections',T('الصافي بعد الاسترداد (د.ك)','Net collections (KWD)'),summary.netCollections]];
  for(const [key,label,v] of defs){const card=node('div',undefined,'pid-kpi');card.append(node('small',label),attr(node('strong',value(v)),'data-pid-metric',key));metrics.append(card)}root.append(metrics,node('p',T('الشخص يُحسب مرة واحدة في الإجمالي، حتى لو دفع لأكثر من بطاقة أو خطة. وقد يظهر ضمن أكثر من خطة. الصافي ليس ربحًا أو إيداعًا بنكيًا.','Each payer counts once overall, even across cards or plans, and may appear in multiple plan groups. Net collections are not profit or bank deposits.'),'pid-help'));
  function table(headers,rows){const wrap=node('div',undefined,'pid-scroll');wrap.tabIndex=0;const t=node('table'),head=node('thead'),hr=node('tr');for(const x of headers)hr.append(node('th',x));head.append(hr);t.append(head);const body=node('tbody');for(const [key,cells] of rows){const tr=node('tr');if(key)attr(tr,'data-pid-row',key);for(const c of cells)tr.append(node('td',value(c)));body.append(tr)}t.append(body);wrap.append(t);return wrap}
+ const monthSection=node('section');monthSection.setAttribute('aria-label',T('التقارير الشهرية','Monthly reports'));
+ monthSection.append(node('h3',T('التقارير الشهرية','Monthly reports')+' — '+state.year),node('p',T('اضغطي على الشهر لعرض تفاصيله. العدد السنوي للأشخاص لا يساوي بالضرورة مجموع الأشهر.','Select a month to view its details. Annual unique payers need not equal the sum of monthly counts.'),'pid-help'));
+ const monthly=window.PawPetIdAccounting.monthlySummary(state.demo?sample():null,state.year);
+ const mw=node('div',undefined,'pid-scroll');mw.tabIndex=0;
+ const mt=node('table');mt.setAttribute('aria-label',T('ملخص 12 شهر','12-month summary'));
+ const mh=node('thead'),hr=node('tr');
+ for(const label of [T('الشهر','Month'),T('الأشخاص','Payers'),T('شهري','Monthly'),T('سنوي','Yearly'),T('الدفعات','Payments'),T('المقبوضات د.ك','Gross KWD'),T('الاستردادات د.ك','Refunds KWD'),T('الصافي د.ك','Net KWD'),T('الحالة','Status')]){const th=node('th',label);th.scope='col';hr.append(th)}
+ mh.append(hr);mt.append(mh);const mb=node('tbody');
+ const namesAr=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+ const namesEn=['January','February','March','April','May','June','July','August','September','October','November','December'];
+ for(const [i,m] of monthly.entries()){
+  const tr=attr(node('tr'),'data-pid-month-summary',m.month);attr(tr,'data-status',m.status);
+  const th=node('th');th.scope='row';const open=attr(node('button',T(namesAr[i],namesEn[i]),'btn soft'),'data-pid-open-month',m.month);open.type='button';
+  open.setAttribute('aria-label',T('فتح تقرير ','Open report ')+T(namesAr[i],namesEn[i])+' '+state.year);
+  if(state.mode==='month'&&state.month===m.month){open.setAttribute('aria-current','true');open.style.fontWeight='700'}
+  open.onclick=()=>{if(!allowed())return render();state.mode='month';state.month=m.month;state.year=m.month.slice(0,4);render();E('pawPetIdAccounting')?.querySelector('[data-pid-state]')?.scrollIntoView({block:'start'});};
+  th.append(open);tr.append(th);
+  const cols=[['people',m.summary?.people],['monthlyPeople',m.byPlan?.monthly?.people],['yearlyPeople',m.byPlan?.yearly?.people],['payments',m.summary?.payments],['gross',m.summary?.gross],['refunded',m.summary?.refunded],['netCollections',m.summary?.netCollections]];
+  for(const [k,v] of cols)tr.append(attr(node('td',value(v)),'data-pid-month-value',k));
+  tr.append(node('td',m.status==='sample'?T('تجريبي','Sample'):T('غير متاح','Unavailable')));mb.append(tr);
+ }
+ mt.append(mb);mw.append(mt);monthSection.append(mw);root.append(monthSection);
  if(available){
   root.append(node('h3',T('ملخص حسب الخطة','By plan')),table([T('الخطة','Plan'),T('الأشخاص','Payers'),T('الدفعات','Payments'),T('المقبوضات د.ك','Collections KWD'),T('الاستردادات د.ك','Refunds KWD')],Object.entries(result.byPlan).map(([p,x])=>[null,[labelPlan(p),x.people,x.payments,x.gross,x.refunded]])));
   root.append(node('h3',T('تفاصيل الدفعات وتواريخ الاشتراك','Payment and subscription details')),table([T('مرجع الدفعة','Payment reference'),T('معرف الدافع','Payer ID'),T('الخطة','Plan'),T('نوع العملية','Type'),T('تاريخ الدفع / الرد','Payment / refund date'),T('بداية الاشتراك','Subscription start'),T('نهاية الاشتراك','Subscription end'),T('المبلغ د.ك','Amount KWD')],result.rows.map(r=>[r.id,[r.id,r.payerId,labelPlan(r.plan),labelKind(r),fmtDate(r.paidAt),fmtDate(r.startDate),fmtDate(r.endDate),(r.kind==='refund'?'-':'')+r.amount]])));

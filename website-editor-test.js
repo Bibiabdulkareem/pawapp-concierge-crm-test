@@ -1,5 +1,6 @@
 ;(()=>{
 const host='https://pawapp-website-qa.onrender.com'
+const websiteRoles=new Set(['admin','operations','marketing_manager','qa_tester']);
 if(location.pathname.split('/').includes('live'))return
 function setupWebsitePage(auth,dialog,launch,shell,load){
  const main=document.querySelector('main.main'),nav=document.querySelector('nav.bottom');
@@ -7,7 +8,7 @@ function setupWebsitePage(auth,dialog,launch,shell,load){
  let oldPage,oldNav;const userId=auth.user.id;
  const english=()=>document.documentElement.lang==='en';
  const tr=(ar,en)=>english()?en:ar;
- launch.type='button';launch.setAttribute('aria-label',tr('الموقع الإلكتروني','Website'));
+ launch.type='button';launch.dataset.websiteLauncher='true';launch.setAttribute('aria-label',tr('الموقع الإلكتروني','Website'));
  if(normal){
   dialog.className='page';dialog.id='website';dialog.setAttribute('aria-label',tr('إدارة الموقع الإلكتروني','Website management'));
   dialog.style.cssText='width:100%;min-width:0;max-width:none;min-height:65vh;';
@@ -15,7 +16,7 @@ function setupWebsitePage(auth,dialog,launch,shell,load){
   const admin=nav.querySelector('[data-p="admin"]');if(admin)admin.after(launch);else nav.append(launch);
   main.append(dialog);dialog.append(shell);
   shell.style.cssText='width:100%;min-width:0;max-width:none;min-height:65vh;';
-  const open=()=>{if(window.PAWAPP_AUTH?.user?.id!==userId)return;
+  const open=()=>{if(window.PAWAPP_AUTH?.user?.id!==userId||!websiteRoles.has(window.PAWAPP_AUTH?.access?.role))return;
    if(dialog.classList.contains('active'))return;
    oldPage=main.querySelector('.page.active');oldNav=nav.querySelector('.nav.active');
    main.querySelectorAll('.page.active').forEach(p=>p.classList.remove('active'));
@@ -31,7 +32,7 @@ function setupWebsitePage(auth,dialog,launch,shell,load){
  launch.className='btn soft';launch.textContent=tr('إدارة الموقع','Website management');
  launch.style.cssText='position:fixed;bottom:calc(88px + env(safe-area-inset-bottom));left:10px;z-index:1500;';
  document.body.append(dialog,launch);dialog.append(shell);
- const open=()=>{if(window.PAWAPP_AUTH?.user?.id===userId){dialog.showModal();load()}};
+ const open=()=>{if(window.PAWAPP_AUTH?.user?.id===userId&&websiteRoles.has(window.PAWAPP_AUTH?.access?.role)){dialog.showModal();load()}};
  launch.onclick=open;return {close:()=>dialog.close(),open,normal:false};
 }
 const websiteGroups=[
@@ -51,7 +52,7 @@ function websiteOverview(tabs,labels,groupId,button,esc,english=false){
 }
 function mount(){
 const auth=window.PAWAPP_AUTH
-if(!auth?.user?.id||auth.client?.supabaseUrl!=='https://fccvnotgsmxirhztveai.supabase.co'||document.getElementById('paw-web-editor')||document.getElementById('website'))return
+if(!auth?.user?.id||!websiteRoles.has(auth.access?.role)||auth.client?.supabaseUrl!=='https://fccvnotgsmxirhztveai.supabase.co'||document.getElementById('paw-web-editor')||document.getElementById('website'))return
 const standard=auth.access?.role!=='marketing_manager'&&!!document.querySelector('main.main')&&!!document.querySelector('nav.bottom');
 const dialog=document.createElement(standard?'section':'dialog'),launch=document.createElement('button'),shell=document.createElement('div');
 dialog.dir='rtl';
@@ -70,11 +71,13 @@ let state,section='overview',groupId=null,tabs=[],record,images={},gallery=[],bu
 const style=`<style>:host{display:block;border:0;border-radius:24px;padding:0;width:min(1040px,96vw);max-width:96vw;height:90dvh;max-height:94dvh;color:#103663;background:#f3f8fe;font:15px/1.6 system-ui}:host::backdrop{background:#00193299}*{box-sizing:border-box}header,nav,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{background:#003f88;color:white;padding:16px;position:sticky;top:0;z-index:3}header strong{flex:1;font-size:19px}nav{padding:14px;background:white}button,a{border:0;cursor:pointer;font:bold 14px system-ui;text-decoration:none;color:#044483;background:#e6f1fd;padding:11px 14px;border-radius:22px}button.on{background:#06448c;color:white}button.gold{background:#ffe323}button:disabled{opacity:.55}main{padding:16px}article,form,aside{background:white;border:1px solid #d9e6f6;border-radius:17px;margin:10px 0;padding:16px;overflow-wrap:anywhere}article strong{flex:1}small{color:#45617f}h2,h3,p{margin:4px 0 12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}label{display:block;font-weight:600}input,textarea,select{border:1px solid #c5d7e7;border-radius:12px;padding:10px;width:100%;font:16px system-ui;color:#13395c}input[type=checkbox]{width:20px;height:20px;vertical-align:middle}textarea{min-height:110px}img{max-width:100%;max-height:190px;object-fit:contain}footer{position:sticky;bottom:0;padding:12px;background:#fff;border-top:1px solid #daeaf9}#msg{color:#7f3100;background:#fff5ca;padding:8px;position:sticky;top:72px;z-index:2}#msg:empty{display:none}aside{white-space:pre-wrap}main b{color:#00654d}:host{width:100%;max-width:none;height:auto;max-height:none;min-height:65vh;border-radius:16px;overflow:visible}header{border-radius:15px 15px 0 0}header strong{font-size:17px}header a,header button{font-size:12px;padding:9px 12px}.web-site-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;background:#e6f1fd;border-bottom:1px solid #d9e6f6;min-width:0}.web-site-link strong{font-size:14px}.web-site-link a{padding:0;border-radius:0;background:none;overflow-wrap:anywhere;min-width:0;max-width:100%;font-size:13px;text-decoration:underline}.grid>*,label,input,textarea,select{min-width:0;max-width:100%}.web-cover{grid-column:1/-1;min-width:0}.web-cover img{display:block;width:auto;max-width:100%;height:auto;max-height:280px;object-fit:contain;border-radius:12px;margin:10px 0}.web-cover img:not([src]){display:none}.web-image-hint{display:block;margin-top:6px;line-height:1.5}.web-intro{margin:3px 0 20px}.web-intro h2{font-size:24px;margin:0 0 8px}.web-intro p{color:#45617f}.web-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}.web-card{display:flex;flex-direction:column;align-items:flex-start;gap:7px;text-align:start;background:#fff;border:1px solid #d9e6f6;min-width:0;border-radius:16px;padding:18px;color:#103663;min-height:128px}.web-card:hover,.web-card:focus-visible{border-color:#06448c;outline:2px solid #bfd8f4;outline-offset:1px}.web-card strong{font-size:17px}.web-card small{font-weight:400;line-height:1.6}.web-icon{display:grid;place-items:center;width:34px;height:34px;background:#e6f1fd;color:#06448c;border-radius:10px;font-size:20px}.web-event-gallery,.web-event-icons{grid-column:1/-1;min-width:0;border:1px solid #d9e6f6;border-radius:14px;padding:14px}.web-event-gallery h3,.web-event-icons legend{font-weight:700;margin:0 0 8px}.web-gallery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));gap:10px;margin:12px 0}.web-gallery-item{min-width:0;border:1px solid #d9e6f6;border-radius:12px;padding:8px;background:#f3f8fe}.web-gallery-item img{width:100%;height:100px;object-fit:contain;display:block;background:white;border-radius:7px}.web-gallery-item .row{justify-content:center;margin-top:7px;gap:4px}.web-gallery-item button{padding:7px 8px;font-size:12px}.web-gallery-count{font-weight:700;color:#044483}.web-icon-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr));gap:8px}.web-icon-choice{display:flex;align-items:center;flex-direction:column;text-align:center;gap:5px;border:1px solid #c5d7e7;border-radius:12px;padding:9px;cursor:pointer;min-width:0;font-size:12px;line-height:1.35}.web-icon-choice input{width:auto;max-width:18px;margin:0}.web-icon-choice:has(input:checked){border:2px solid #06448c;background:#e6f1fd}.web-event-preview-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.web-event-preview-photos img{width:100%;height:130px;object-fit:contain;border-radius:10px;background:#f3f8fe}.web-clinic-pets{grid-column:1/-1;min-width:0;border:1px solid #c5d7e7;border-radius:14px;padding:12px}.web-clinic-pets legend{font-weight:700;padding:0 5px}.web-clinic-pets p{font-size:13px;color:#45617f;margin:3px 0 10px}.web-clinic-pet-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:8px}.web-clinic-pet-options label{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid #d9e6f6;border-radius:10px;min-height:44px}.web-clinic-pet-options label:has(input:checked){background:#e6f1fd;border-color:#06448c}.web-clinic-pet-options input{flex:0 0 20px;margin:0}.web-advanced{border-top:1px solid #d9e6f6;margin-top:18px;padding-top:12px}.web-advanced summary{cursor:pointer;font-weight:bold;padding:8px 0}.web-advanced[open] .grid{margin-top:10px}@media(max-width:500px){main{padding:12px}.web-grid{grid-template-columns:1fr;gap:8px}.web-card{min-height:0;padding:12px 14px;display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:10px;row-gap:2px}.web-icon{grid-row:span 2}.web-card small{grid-column:2}header{padding:10px;position:relative}#msg{top:0}.web-intro h2{font-size:21px}footer{position:static}article,form,aside{padding:12px}}</style>`
 const button=(a,t,c='')=>'<button type="button" class="'+c+'" data-act="'+esc(a)+'">'+esc(t)+'</button>'
 async function rpc(args){
+ if(window.PAWAPP_AUTH?.user?.id!==auth.user.id||window.PAWAPP_AUTH?.access?.role!==auth.access?.role||!websiteRoles.has(auth.access?.role))throw Error('role denied');
  const {data,error}=await auth.client.rpc('paw_test_editor',args)
  if(error)throw Error(error.message);return data
 }
 async function refresh(msg=''){
  state=await rpc({op:'list'})
+ if(!state||state.role!==auth.access?.role||!websiteRoles.has(state.role)||!Array.isArray(state.allowed))throw Error('role denied');
  tabs=[...state.allowed,'reports',...(['admin','operations','qa_tester'].includes(state.role)?['orders']:[]),...(state.allowed.length?['audit']:[])]
  if(section!=='overview'&&section!=='group'&&!tabs.includes(section)){section='overview';groupId=null}
  panel.innerHTML=style+'<header><strong>الموقع الإلكتروني · TEST</strong><a target="_blank" rel="noopener noreferrer" href="'+host+'/ar/">فتح الموقع</a>'+button('reload','تحديث')+button('close','رجوع للكونسيرج')+'</header><div class="web-site-link"><strong>رابط موقع PawApp التجريبي</strong><a href="'+host+'/ar/" target="_blank" rel="noopener noreferrer" dir="ltr">'+host.replace('https://','')+'</a></div><nav aria-label="أقسام الموقع"></nav><div id="msg" role="status"></div><main></main>'
@@ -118,7 +121,7 @@ function edit(x){
  }
  const basics={clinic:'nameAr nameEn areaAr areaEn phone map pets photo book',service:'nameAr nameEn storyAr storyEn form price photo paused',banner:'nameAr nameEn photo mobile url',home:'nameAr nameEn storyAr storyEn photo',event:'nameAr nameEn storyAr storyEn date venueAr venueEn photo gallery icon',guide:'nameAr nameEn storyAr storyEn photo',pet:'nameAr nameEn storyAr storyEn price photo',lost:'nameAr nameEn storyAr storyEn case photo',partner:'nameAr nameEn storyAr storyEn photo url',settings:'nameAr nameEn phone whatsapp instagram tiktok apple google'}[section]?.split(' ')||['nameAr','nameEn'];
  const basicFields=fields.filter(k=>basics.includes(k)),moreFields=fields.filter(k=>!basics.includes(k));
- $('main').innerHTML='<div class="row">'+button('back','رجوع للقائمة')+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?'<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">'+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview','معاينة المحتوى')+button('save','حفظ مسودة','on')+(['admin','qa_tester'].includes(state.role)&&record.id?button('publish','نشر المحفوظ بالتست','gold')+(record.published?button('hide','إخفاء'):''):'')+'</footer></form>'
+ $('main').innerHTML='<div class="row">'+button('back','رجوع للقائمة')+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?'<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">'+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview','معاينة المحتوى')+button('save','حفظ مسودة','on')+(websiteRoles.has(state.role)&&state.allowed.includes(section)&&record.id?button('publish','نشر المحفوظ بالتست','gold')+(record.published?button('hide','إخفاء'):''):'')+'</footer></form>'
  if(section==='event')renderGallery();
  $('form').onsubmit=e=>e.preventDefault()
  $('form').oninput=()=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true}

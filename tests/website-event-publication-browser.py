@@ -128,3 +128,50 @@ with sync_playwright() as p:
  browser.close()
 print(f'FINAL EDITOR: {passed} passed, {failed} failed',flush=True)
 assert failed==0
+
+# SAVE_CONFLICT_QA: user-observed stale error and slow save (24 Dec 2026).
+# Synthetic RPC only; never connect to TEST or LIVE data.
+passed=failed=0
+with sync_playwright() as p:
+ browser=p.chromium.launch()
+ for lang in ['ar','en']:
+  for width in [390,1280]:
+   for case in ['save-fast','stale']:
+    ctx=browser.new_context(viewport={'width':width,'height':900},service_workers='block');page=ctx.new_page();errs=[]
+    page.set_default_timeout(2500)
+    page.route('**/*',lambda rt:rt.fulfill(status=200,body=HTML.replace('lang="ar" dir="rtl"','lang="'+lang+'" dir="'+('rtl' if lang=='ar' else 'ltr')+'"'),content_type='text/html') if rt.request.url=='https://fixture.invalid/' else rt.abort())
+    page.on('pageerror',lambda err:errs.append(str(err)));page.on('dialog',lambda d:d.accept())
+    try:
+     page.goto('https://fixture.invalid/');page.evaluate(M2,'admin');page.add_script_tag(content=SRC)
+     page.locator('[data-website-launcher]').click()
+     editor=page.locator('#website,#paw-web-editor').first
+     editor.locator('[data-act="event"]').click();editor.locator('[data-act="edit:synthetic-clinic"]').click()
+     field=editor.locator('[name="nameEn"]')
+     if case=='save-fast':
+      field.fill('Draft one');editor.locator('[data-act="save"]').click()
+      expect(editor.locator('[data-action-feedback]')).to_contain_text('Saved' if lang=='en' else 'تم حفظ',timeout=3000)
+      assert page.evaluate("window.calls.filter(x=>x[1].op==='list').length")==1,'Save reloaded all content'
+      expect(editor.locator('footer [data-action-feedback]')).to_be_visible()
+      expect(field).to_have_value('Draft one')
+      field.fill('Draft two');editor.locator('[data-act="save"]').click()
+      expect(editor.locator('footer [data-action-feedback]')).to_contain_text('Saved' if lang=='en' else 'تم حفظ',timeout=3000)
+      assert page.evaluate("window.calls.filter(x=>x[1].op==='save').map(x=>x[1].v)")==[1,2],'Revision not advanced safely'
+      assert page.evaluate("window.calls.filter(x=>x[1].op==='list').length")==1
+      expect(field).to_have_value('Draft two');expect(editor.locator('[data-act="publish"]')).to_be_enabled()
+     else:
+      page.evaluate("""()=>{const c=window.PAWAPP_AUTH.client;const original=c.rpc.bind(c);c.rpc=async(name,p)=>{if(p.op==='save'){window.calls.push([name,structuredClone(p)]);return {data:null,error:{message:'stale'}};}return original(name,p);}}""")
+      field.fill('Unsaved draft');editor.locator('[data-act="save"]').click()
+      notice=editor.locator('footer [data-action-feedback]')
+      expect(notice).to_contain_text('Not saved' if lang=='en' else 'لم يتم الحفظ',timeout=3000)
+      expect(notice).to_contain_text('Your edits' if lang=='en' else 'تعديلاتج')
+      assert 'stale' not in notice.inner_text()
+      expect(field).to_have_value('Unsaved draft');expect(editor.locator('[data-act="publish"]')).to_be_disabled()
+      assert page.evaluate("window.calls.filter(x=>x[1].op==='save').length")==1
+     assert not errs,errs
+     passed+=1;print(f'PASS save conflict {lang} {width} {case}',flush=True)
+    except Exception as e:
+     failed+=1;print(f'FAIL save conflict {lang} {width} {case}: {str(e)[:450]}',flush=True)
+    finally:ctx.close()
+ browser.close()
+print(f'SAVE CONFLICT QA: {passed} passed, {failed} failed',flush=True)
+assert failed==0

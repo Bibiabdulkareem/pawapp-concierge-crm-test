@@ -1,0 +1,17 @@
+name: TEST Pet ID accounting core QA
+on:
+  push:
+    branches: ["test/pet-id-accounting-20261223"]
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/pet-id-accounting-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check pet-id-accounting-core.js
+      - run: node tests/pet-id-accounting-core.cjs

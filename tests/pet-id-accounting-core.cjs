@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {report,period,format}=require('../pet-id-accounting-core.js');
+const row=(event_id,payer_id,plan,paid_at,amount,extra={})=>({event_id,payer_id,plan,paid_at,amount,product:'pet_id',status:'succeeded',kind:'charge',currency:'KWD',payment_kind:'initial',start_date:paid_at,end_date:plan==='yearly'?'2027-12-09':'2027-01-09',...extra});
+const rows=[row('Q1','P1','monthly','2026-12-01','2.000'),row('Q2','P1','monthly','2026-12-02','2.000'),row('Q3','P2','yearly','2026-12-09','20.000'),row('Q4','P1','yearly','2026-12-09','20.000'),row('Q5','P3','monthly','2026-12-20','2.000',{payment_kind:'renewal'}),row('Q6','P4','yearly','2026-11-30','20.000'),row('Q7','P5','monthly','2027-01-01','2.000'),row('Q8','P6','yearly','2026-12-09','20.000',{status:'pending'}),row('Q9','P7','yearly','2026-12-09','99.000',{product:'concierge',campaign:'Pet ID'}),row('R1','P2','yearly','2026-12-15','5.000',{kind:'refund',refund_of:'Q3'})];
+rows.push({...rows[0]});
+const input={source:'synthetic',coverage:{complete:true,from:'2026-01-01',toExclusive:'2027-01-01'},records:rows};
+const d=report(input,'2026-12');assert.equal(d.status,'sample');assert.equal(d.summary.people,3);assert.equal(d.summary.newPeople,2);assert.equal(d.summary.renewedPeople,1);assert.equal(d.summary.payments,5);assert.equal(d.summary.gross,'46.000');assert.equal(d.summary.refunded,'5.000');assert.equal(d.summary.netCollections,'41.000');assert.equal(d.byPlan.monthly.people,2);assert.equal(d.byPlan.yearly.people,2);assert.equal(d.rows.find(x=>x.id==='Q3').startDate,'2026-12-09');assert.equal(d.rows.find(x=>x.id==='Q3').endDate,'2027-12-09');
+assert.equal(report(input,'2026').summary.people,4);assert.equal(report(input,'2026').summary.gross,'66.000');assert.equal(report(input,'2027-01').summary,null);assert.equal(report({...input,source:'actual'},'2026-12').summary,null);assert.equal(report({...input,coverage:{...input.coverage,complete:false}},'2026-12').summary,null);assert.equal(report({...input,records:[]},'2026-12').summary.people,0);
+assert.throws(()=>report({...input,records:[...rows,{...rows[0],amount:'3.000'}]},'2026-12'),/conflicting_event/);
+assert.equal(report({...input,records:[row('Q10',null,'yearly','2026-12-09','20.000',{payment_kind:'unknown'})]},'2026-12').summary.people,null);
+assert.throws(()=>report({...input,records:[row('X','P','monthly','2026-02-31','2.000')]},'2026'),/invalid_payment/);
+assert.throws(()=>report({...input,records:[row('X','P','monthly','2026-12-01','2.000',{kind:'refund'})]},'2026'),/unmatched_refund/);
+assert.equal(format(-1n),'-0.001');assert.deepEqual(period('2026-12'),{from:'2026-12-01',toExclusive:'2027-01-01'});
+console.log('PASS CRM-PETID-ACC: synthetic month/year, unique payers, plan, renewals, source dates, duplicates, refunds, KWD precision, incomplete coverage and non-Pet-ID exclusion.');

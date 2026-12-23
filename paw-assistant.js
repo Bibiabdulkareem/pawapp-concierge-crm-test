@@ -221,7 +221,7 @@ function draw(){
  if(!dlg.open)return;
  dlg.dir=document.documentElement.dir||'rtl';
  const header=make('header','pa-head'),avatar=make('div','pa-avatar'),photo=mascot.cloneNode(true);photo.alt='';avatar.append(photo);
- const brand=make('div','pa-brand'),title=make('h2','','Dr. Boo');title.id='paTitle';title.dir='ltr';
+ const brand=make('div','pa-brand'),title=make('h2','','Dr.paw');title.id='paTitle';title.dir='ltr';
  brand.append(title,make('p','pa-subtitle',t('المساعد الذكي للإدارة','Smart management assistant')));
  const close=make('button','pa-close','×');close.type='button';close.setAttribute('aria-label',t('إغلاق','Close'));close.onclick=()=>dlg.close();header.append(avatar,brand,close);
  const body=make('div','pa-main'),greeting=make('div','pa-greeting');

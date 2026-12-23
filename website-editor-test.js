@@ -109,7 +109,7 @@ function edit(x){
  gallery=section==='event'&&Array.isArray(d.gallery)?d.gallery.filter(eventGalleryImage).slice(0,EVENT_GALLERY_MAX):[]
  const fields=('nameAr nameEn '+(section==='settings'||section==='banner'?'':'storyAr storyEn ')+extra[section]+' rank start end').split(' ')
  function field(k){
- const val=esc(d[k]??''),n='name="'+k+'" ',label=names[k]
+ const val=esc(d[k]??''),n='name="'+k+'" ',label=names[k]+(section==='event'&&['date','storyAr','storyEn','venueAr','venueEn'].includes(k)?' · مطلوب للنشر':'')
  if(k==='pets')return '<fieldset class="web-clinic-pets" aria-describedby="clinic-pets-hint"><legend>'+label+' · مطلوب للنشر</legend><p id="clinic-pets-hint">اختاري نوعًا واحدًا على الأقل من الحيوانات التي تستقبلها العيادة.</p><div class="web-clinic-pet-options">'+[['Cat','قطط'],['Dog','كلاب'],['Bird','طيور'],['Other','حيوانات أخرى']].map(([p,t])=>'<label><input type="checkbox" name="pets" value="'+p+'" '+(Array.isArray(d.pets)&&d.pets.includes(p)?'checked':'')+'><span>'+t+'</span></label>').join('')+'</div></fieldset>'
  if(k==='form')return '<label>'+label+'<select name="form" '+(x?'disabled':'')+'>'+state.items.filter(y=>y.kind==='service'&&y.id===y.draft.form&&(y.id!=='dog-licensing'||x?.id===y.id)).map(y=>'<option value="'+esc(y.id)+'" '+(y.id===d.form?'selected':'')+'>'+esc(y.draft.nameAr)+'</option>').join('')+'</select></label>'
  if(k==='gallery')return '<section class="web-event-gallery"><h3>ألبوم صور الفعالية</h3><p>حتى ٨ صور إضافية غير الغلاف. تقدرين تختارين أكثر من صورة مرة وحدة وتغيرين ترتيبها.</p><label>إضافة صور (حتى 5 MB للصورة قبل الضغط)<input type="file" data-gallery-upload accept="image/png,image/jpeg,image/webp" multiple></label><p class="web-gallery-count" data-gallery-count></p><div class="web-gallery-grid" data-gallery-grid></div></section>';
@@ -124,7 +124,7 @@ function edit(x){
  $('main').innerHTML='<div class="row">'+button('back','رجوع للقائمة')+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?'<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">'+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview','معاينة المحتوى')+button('save','حفظ مسودة','on')+(websiteRoles.has(state.role)&&state.allowed.includes(section)&&record.id?button('publish','نشر المحفوظ بالتست','gold')+(record.published?button('hide','إخفاء'):''):'')+'</footer></form>'
  if(section==='event')renderGallery();
  $('form').onsubmit=e=>e.preventDefault()
- $('form').oninput=()=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true}
+ $('form').oninput=e=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;const field=e?.target?.name;if(field){const err=panel.querySelector('[data-field-error="'+field+'"]');if(err){err.remove();e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby')}}}
  scrollEditor()
 }
 function renderGallery(){
@@ -147,6 +147,25 @@ async function compressEventGallery(file){
   }
   throw Error('تعذّر ضغط الصورة. اختاري صورة أصغر.');
  }finally{bitmap?.close?.();if(objectUrl)URL.revokeObjectURL(objectUrl)}
+}
+function eventPublicationIssues(d){
+ const missing=[],date=d?.date;
+ const validDate=typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&!date.startsWith('0000-')&&Number.isFinite(Date.parse(date+'T00:00:00Z'))&&new Date(date+'T00:00:00Z').toISOString().slice(0,10)===date;
+ if(!validDate)missing.push('date');
+ for(const field of ['storyAr','storyEn','venueAr','venueEn'])if(typeof d?.[field]!=='string'||!d[field].trim())missing.push(field);
+ return missing;
+}
+function showEventPublicationIssues(fields){
+ const english=document.documentElement.lang.toLowerCase().startsWith('en');
+ for(const el of panel.querySelectorAll('[data-field-error]'))el.remove();
+ for(const field of fields){
+  const input=panel.querySelector('[name="'+field+'"]');if(!input)continue;
+  const msg=document.createElement('small');msg.dataset.fieldError=field;msg.id='web-event-error-'+field;msg.setAttribute('role','alert');msg.style.cssText='display:block;color:#a52a2a;font-weight:600;margin-top:5px';
+  msg.textContent=field==='date'?(english?'Enter a valid event date before publishing.':'أدخلي تاريخ فعالية صحيح قبل النشر.'):(english?'Complete this field before publishing.':'استكملي هذا الحقل قبل النشر.');
+  input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',msg.id);input.after(msg);
+ }
+ $('#msg').textContent=english?'Complete the date, details and venue in both languages, then save the draft before publishing.':'استكملي التاريخ والتفاصيل والمكان باللغتين، ثم احفظي المسودة قبل النشر.';
+ if(fields.length)panel.querySelector('[name="'+fields[0]+'"]')?.scrollIntoView({block:'center',behavior:'instant'});
 }
 function clinicPublicationIssues(d){
  const missing=[];
@@ -228,6 +247,9 @@ panel.addEventListener("click",async e=>{
  }
  else if(['save','publish','hide'].includes(op)){
  if(op==='save'&&!$('form').reportValidity())return
+ if(op==='publish'&&section==='event'){
+  const missing=eventPublicationIssues(record.draft);if(missing.length){showEventPublicationIssues(missing);return;}
+ }
  if(op==='publish'&&section==='clinic'){
   const missing=clinicPublicationIssues(record.draft);
   if(missing.length){$('#msg').textContent='لا يمكن نشر العيادة قبل استكمال: '+missing.join('، ')+'. احفظي المسودة ثم انشريها.';return;}
@@ -240,7 +262,7 @@ panel.addEventListener("click",async e=>{
  else if(op==='overview'){section='overview';groupId=null;list()}
  else if(op==='group'&&websiteGroups.some(g=>g.id===id&&g.tabs.some(t=>tabs.includes(t)))){groupId=id;section='group';list()}
  else if(labels[op]&&tabs.includes(op)){section=op;groupId=websiteGroups.find(g=>g.tabs.includes(op))?.id||null;list()}
- }catch(err){$('#msg').textContent=section==='clinic'&&err.message==='clinic'?'لا يمكن نشر العيادة. تأكدي من المنطقة بالعربي والإنجليزي ورقم الهاتف وأنواع الحيوانات، واحفظي المسودة قبل النشر.':'تعذّر التنفيذ. راجعي الحقول أو حدّثي القائمة • '+err.message}finally{busy=false}
+ }catch(err){if(section==='event'&&err.message==='event_required'){showEventPublicationIssues(eventPublicationIssues(record.draft));return;}$('#msg').textContent=section==='clinic'&&err.message==='clinic'?'لا يمكن نشر العيادة. تأكدي من المنطقة بالعربي والإنجليزي ورقم الهاتف وأنواع الحيوانات، واحفظي المسودة قبل النشر.':'تعذّر التنفيذ. راجعي الحقول أو حدّثي القائمة • '+err.message}finally{busy=false}
 })
 async function loadEditor(){section='overview';groupId=null;panel.innerHTML=style+'<main>جاري التحميل…</main>';try{await refresh()}catch{panel.innerHTML=style+'<main>تعذّر فتح الإدارة. تحققي من صلاحيات التست وتسجيل الدخول.</main>';const b=document.createElement('button');b.textContent='رجوع للكونسيرج';b.onclick=()=>navPage.close();$('main').append(b)}}
 if(location.hash==='#website')launch.click()

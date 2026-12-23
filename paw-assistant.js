@@ -92,7 +92,7 @@ function response(key,r){
  const empty=r.stats.total===0?t('لا توجد عمليات مسجلة في الفترة المحددة.','No recorded cases in the selected period.'):'';
  let lines=[];
  switch(key){
- case 'summary':lines=[t('العمليات: ','Cases: ')+r.stats.total,t('المكتملة: ','Completed: ')+r.stats.completed,t('قيمة الخدمات المكتملة: ','Completed service value: ')+money(r.total.total),t('حصة PawApp المكتسبة: ','Earned share: ')+money(r.total.paw),t('المحصّلة: ','Collected: ')+money(r.total.pawCollected),t('المتبقي للهدف: ','Target gap: ')+(r.target?money(r.target.remaining):'—'),t('أعلى مقدم خدمة: ','Top provider: ')+(top&&top.paw>0n?(top.name||t('غير محدد','Unspecified')):'—'),t('العملاء الجدد: ','New recorded customers: ')+r.stats.fresh.size,t('العملاء المتكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات تحتاج مراجعة: ','Cases requiring review: ')+r.issues];break;
+ case 'daily_summary':case 'summary':lines=[t('العمليات: ','Cases: ')+r.stats.total,t('المكتملة: ','Completed: ')+r.stats.completed,t('قيمة الخدمات المكتملة: ','Completed service value: ')+money(r.total.total),t('حصة PawApp المكتسبة: ','Earned share: ')+money(r.total.paw),t('المحصّلة: ','Collected: ')+money(r.total.pawCollected),...(r.mode==='day'?[]:[t('المتبقي للهدف: ','Target gap: ')+(r.target?money(r.target.remaining):'—')]),t('أعلى مقدم خدمة: ','Top provider: ')+(top&&top.paw>0n?(top.name||t('غير محدد','Unspecified')):'—'),t('العملاء الجدد: ','New recorded customers: ')+r.stats.fresh.size,t('العملاء المتكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات تحتاج مراجعة: ','Cases requiring review: ')+r.issues];break;
  case 'cases':lines=[t('إجمالي العمليات: ','Total cases: ')+r.stats.total,t('المكتملة: ','Completed: ')+r.stats.completed,t('قيد التنفيذ: ','In progress: ')+r.stats.pending,t('الملغاة: ','Cancelled: ')+r.stats.cancelled];break;
  case 'completed':lines=[t('العمليات المكتملة: ','Completed cases: ')+r.stats.completed];break;
  case 'pending':lines=[t('العمليات قيد التنفيذ: ','Cases in progress: ')+r.stats.pending];break;
@@ -104,6 +104,18 @@ function response(key,r){
  case 'provider':lines=top&&top.paw>0n?[top.name||t('غير محدد','Unspecified'),t('الحصة المكتسبة: ','Earned share: ')+money(top.paw),t('العمليات المكتملة: ','Completed cases: ')+top.cases.size]:[none];break;
  case 'services':{const svc=r.services?.[0];lines=svc&&svc.cases.size?[svc.name||t('غير محددة','Unspecified'),t('عدد الطلبات غير الملغاة: ','Non-cancelled requests: ')+svc.cases.size,t('المكتملة: ','Completed: ')+svc.completed]:[none];break;}
  case 'staff':lines=r.staff.length?r.staff.map(g=>(g.name||t('غير معيّن','Unassigned'))+' · '+g.completed+' '+t('مكتملة','completed')+' · '+money(g.fee)+' · '+g.followOverdue+' '+t('متابعة متأخرة','overdue')+(r.employeeGoalsAvailable&&g.goal>0n?' · '+api.goalPercent(g.fee,g.goal).toFixed(1)+'% '+t('من الهدف','of target'):'')):[none];break;
+ case 'top_customer':{
+  const x=r.topCustomers;if(!x)return t('بيانات ترتيب العملاء غير متاحة لهذه الصلاحية أو الفترة.','Customer ranking unavailable for this role or period.');
+  lines=x.leaders.length?[t('الأكثر طلباً للخدمات حسب العمليات المسجلة غير الملغاة:','Most active by non-cancelled recorded cases:'),...x.leaders.map(g=>g.name+' — '+g.count+' '+t('عملية','cases')),t('التفاعل هنا يعني عدد الطلبات، وليس تفاعل السوشال ميديا.','Activity means recorded requests, not social engagement.')]:[t('ما عندنا عميل برقم صالح وطلبات مسجلة في هالفترة.','No customers with a valid phone and recorded requests in this period.')];
+  if(x.unknown)lines.push(t('عمليات دون رقم صالح مستبعدة من الترتيب: ','Cases without a valid phone excluded: ')+x.unknown);break;
+ }
+ case 'campaign_platforms':{
+  const x=r.campaignPlatforms;if(!x)return t('بيانات عدد الحملات حسب المنصة غير متاحة لهذه الصلاحية أو الفترة.','Campaign counts by platform are unavailable for this role or period.');
+  const groups=x.groups||[];
+  lines=groups.length?[t('ترتيب المنصات حسب عدد الحملات المختلفة المرتبطة بطلبات الكونسيرج:','Platforms ranked by distinct campaigns linked to Concierge requests:'),...groups.map(g=>g.platform+' — '+g.count+' '+t('حملة','campaigns'))]:[t('لا توجد حملات مرتبطة بطلبات مسجلة في هذه الفترة.','No campaigns linked to recorded requests in this period.')];
+  lines.push(t('هذا حسب روابط الحملات المسجلة فقط؛ ليس إجمالي الحملات المنشورة في المنصات الإعلانية.','Recorded campaign links only; not the total campaigns published on ad platforms.'));
+  if(x.externalUnavailable!==false)lines.push(t('المقارنة الشاملة لعدد الحملات الفعلية بكل منصة تحتاج تقارير إعلانية مكتملة لنفس الفترة.','A full comparison of actual ad-platform campaign counts needs complete provider reports for the same dates.'));break;
+ }
  case 'customers':lines=[t('عملاء جدد حسب أول خدمة مسجلة: ','New recorded customers: ')+r.stats.fresh.size,t('عملاء متكررون: ','Returning customers: ')+r.stats.returning.size,t('عمليات دون رقم صالح: ','Cases without valid phone: ')+r.stats.unknownPhone];break;
  case 'bookings':{const x=r.bookingEstimate;lines=x?[t('متوسط الحصة الفعلية: ','Actual average share: ')+(x.avg===null?'—':money(x.avg)),t('الحجوزات الإضافية المطلوبة: ','Additional bookings needed: ')+(x.needed===null?'—':String(x.needed)),t('المطلوب يومياً: ','Needed per day: ')+(x.daily===null?'—':String(x.daily)),r.target.days===0?t('انتهت الفترة؛ لا توجد أيام متبقية.','Period ended; no days remaining.'):x.needed===null?t('لا يوجد متوسط صالح؛ استخدمي حاسبة الهدف لإدخال متوسط افتراضي.','No valid average; use the target calculator to enter an assumption.'):t('تقدير وفق متوسط الحصة الفعلية، وليس سعر العميل.','Estimate based on actual average share, not customer price.')]:[t('بيانات الهدف غير متاحة.','Target unavailable.')];break;}
  case 'followup':{const x=r.followupNow||{},n=v=>v==null?'—':String(v);return [t('المتابعات الحالية — ','Current follow-ups — ')+date(api.today()),t('العمليات التي تحتاج متابعة: ','Distinct cases needing follow-up: ')+n(x.urgent),t('الإجراءات المالية: ','Financial actions: ')+n(x.finance),t('المواعيد: ','Appointments: ')+n(x.appointments),t('البيانات الناقصة: ','Missing information: ')+n(x.missing),t('قد تظهر العملية في أكثر من فئة. قائمة استكمال بيانات الحيوانات منفصلة.','Cases may appear in multiple categories. The pet information queue is separate.')].join('\n');}
@@ -190,7 +202,7 @@ function parseQuestion(raw,selectedMonth,today){
  const key=classify(q);return {key:explicit&&key==='followup'?'':key,month:m};
 }
 function mark(){dlg.querySelectorAll('[data-pa-key]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.paKey===selected)));}
-const modelIntents=new Set(['summary','cases','completed','pending','cancelled','value','earned','collected','customers','target','provider','services','staff','tasks','marketing','bookings','followup','review','pet_id','profit_loss','greeting','clarify','unavailable']);
+const modelIntents=new Set(['summary','daily_summary','top_customer','campaign_platforms','cases','completed','pending','cancelled','value','earned','collected','customers','target','provider','services','staff','tasks','marketing','bookings','followup','review','pet_id','profit_loss','greeting','clarify','unavailable']);
 const validMonth=m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)&&m>='2000-01'&&m<=api.today().slice(0,7);
 function specialAnswer(key){
  if(key==='pet_id')return t('تقرير Pet ID موجود في التقارير، لكن سجل دفعات Pet ID الكامل غير مربوط بعد؛ ما أقدر أعطيج إجمالي موثوق.','The Pet ID report is available in Reports, but complete Pet ID payment history is not connected. No reliable totals are available.');
@@ -200,16 +212,37 @@ function specialAnswer(key){
  if(key==='unavailable')return t('هالتفاصيل مو متاحة للمساعد حالياً أو مو ضمن صلاحيتج.','These details are not currently available to the assistant or within your permissions.');
  return null;
 }
+function requestedScope(query,today){
+ const q=questionKey(query);
+ if(/(?:^|\s)(?:امس|البارح|البارحة|yesterday)(?:\s|$)/.test(q)){
+  const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);const day=d.toISOString().slice(0,10);return {mode:'day',from:day,to:day};
+ }
+ if(/(?:^|\s)(?:اليوم|هاليوم|today)(?:\s|$)/.test(q))return {mode:'day',from:today,to:today};
+ return null;
+}
+function requestedMetric(query){
+ const q=questionKey(query);
+ if(/(?:اكثر|اعلي|افضل|انشط)\s+(?:ال)?(?:عميل|عملاء|زبون|زبائن)(?:\s|$)|(?:most active|most frequent|top|highest repeat)\s+customer/.test(q)&&/متفاعل|تفاعل|طلب|نشاط|active|frequent|repeat|top customer|اكثر عميل/.test(q))return 'top_customer';
+ if(/(?:اكثر|اعلي|افضل|اي)\s+(?:ال)?(?:منصه|منصة|منصات)(?:\s|$)/.test(q)&&/حمل|اعلان/.test(q)||/(?:platform|channel).*\b(?:most|highest|number of)\b.*campaigns|(?:most|highest number of)\s+(?:ad )?campaigns.*(?:platform|channel)/.test(q))return 'campaign_platforms';
+ return '';
+}
+function explicitlySummary(query,previous){
+ const q=questionKey(query);
+ if(/^(?:و|اما |and )?(?:اليوم|امس|الشهر اللي طاف|الشهر الماضي|الشهر السابق|هذا الشهر|هالشهر|الشهر الحالي|and last month|last month|this month|today|yesterday|شهر [0-9٠-٩]+)$/.test(q))return previous?.intent==='summary'||previous?.intent==='daily_summary';
+ return /(?:^|\s)(?:ملخص|summary|overview)(?:\s|$)|(?:تقرير|report)\s+(?:(?:شهر|الشهر|الشركة|عام|الاداء|شغلنا|اليوم|امس|هذا|هالشهر|ديسمبر|نوفمبر|اكتوبر|سبتمبر|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس)|(?:of |for |the |our |whole )*(?:company|december|november|october|september|january|february|march|april|may|june|july|august|today|yesterday|month|performance|work))/.test(q);
+}
 async function naturalAsk(query,period){
  if(!authorized()||!dlg.open)return;
- const parsed=parseChat(query),previous=modelContext;
+ const scope=requestedScope(query,api.today()),metric=requestedMetric(query),previous=modelContext;const stripped=scope?questionKey(query).replace(/(?:^|\s)(?:اليوم|هاليوم|امس|البارح|البارحة|today|yesterday)(?=\s|$)/g,' ').trim():query;const parsed=parseChat(stripped);
  lastQuestion=query;
  // Do not interpret colloquial profit/loss as earned commission.
  const profit=/ربح|خسر|خساير|صافي|\bprofit\b|\bloss\b|\blost\b/i.test(query);
  const localSpecial=profit?'profit_loss':/(?:pet\s*id|بتس?\s*id|بيت\s*اي\s*دي)/i.test(query)?'pet_id':'';
  // Keep verified structured report requests local. Unrecognized natural language uses
  // the server-side interpreter when configured. No CRM records or chat answers are sent.
- if(parsed.key&&!profit&&!localSpecial){month=parsed.month;period.value=month;return ask(parsed.key,query);}
+ if(metric&&!profit&&!localSpecial){month=scope?scope.from.slice(0,7):parsed.month;period.value=month;return ask(metric,query,scope);}
+ if(scope&&explicitlySummary(query,previous)&&!profit&&!localSpecial){month=scope.from.slice(0,7);period.value=month;return ask('daily_summary',query,scope);}
+ if(parsed.key&&!profit&&!localSpecial){month=scope?scope.from.slice(0,7):parsed.month;period.value=month;return ask(parsed.key,query,scope);}
  const ticket=++serial;selected='';contextKey='';mark();
  if(typeof api.interpret==='function'){
   showResult(t('جاري فهم سؤالج…','Understanding your question…'),false);
@@ -218,10 +251,12 @@ async function naturalAsk(query,period){
    if(ticket!==serial||!dlg.open||!authorized())return;
    if(!r||!modelIntents.has(r.intent)||!validMonth(r.month))throw Error('Invalid route');
    if(profit&&r.intent!=='profit_loss')throw Error('Ambiguous financial question');
-   month=r.month;period.value=month;
+   if((r.intent==='summary'||r.intent==='daily_summary')&&!explicitlySummary(query,previous))throw Error('Specific question cannot be replaced with summary');
+   if(r.intent==='daily_summary'&&!scope)throw Error('Daily period must be explicit');
+   month=scope?scope.from.slice(0,7):r.month;period.value=month;
    const special=specialAnswer(r.intent);
    if(special!==null){modelContext={intent:r.intent,month};answer=special;showResult(answer);return;}
-   return ask(r.intent,query);
+   return ask(r.intent,query,scope);
   }catch{
    if(ticket!==serial||!dlg.open||!authorized())return;
   }
@@ -231,11 +266,11 @@ async function naturalAsk(query,period){
  answer=t('ما قدرت أحدد المطلوب من هالسؤال. المحادثة الحرة غير متاحة حالياً؛ ما راح أخمّن جواب أو رقم.','I could not identify the requested information. Free-form AI is currently unavailable; I will not guess an answer or figure.');
  showResult(answer);
 }
-async function ask(key,query=''){
+async function ask(key,query='',range=null){
  if(!authorized()||!dlg.open)return;
  selected=key;contextKey=key;modelContext={intent:key,month};lastQuestion=query||questions.find(q=>q[0]===key)?.[document.documentElement.lang==='en'?2:1]||lastQuestion;mark();const ticket=++serial;
  showResult(t('جاري تحديث بيانات TEST…','Refreshing TEST data…'),false);
- try{await api.refresh();if(ticket!==serial||!dlg.open||!authorized())return;answer=response(key,api.report(month));}
+ try{await api.refresh();if(ticket!==serial||!dlg.open||!authorized())return;const report=await api.report(month,range,key);if(ticket!==serial||!dlg.open||!authorized())return;answer=response(key,report);}
  catch(err){if(ticket!==serial||!dlg.open||!authorized())return;answer=t('تعذر تحديث البيانات؛ لا يمكن عرض رقم موثوق الآن.','Refresh failed; no reliable figure can be shown now.');}
  showResult(answer);
 }
@@ -268,7 +303,7 @@ function draw(){
  const body=make('div','pa-main'),greeting=make('div','pa-greeting');
  greeting.append(make('strong','',t('هلا فيج! 👋','Hello! 👋')),make('p','',t('اسأليني عن أداء الشركة، الإيرادات، العملاء، الشركات، أو التقارير اللي تحتاجينها.','Ask me about company performance, revenue, customers, providers, or your reports.')));
  const label=make('label','pa-period',t('شهر التقرير','Report month')),period=make('input');period.type='month';period.min='2000-01';period.max=api.today().slice(0,7);period.value=month;label.append(period);
- period.onchange=()=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(period.value)&&period.value>=period.min&&period.value<=period.max){month=period.value;if(selected)ask(selected,lastQuestion);}else period.value=month;};
+ period.onchange=()=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(period.value)&&period.value>=period.min&&period.value<=period.max){month=period.value;if(selected)ask(selected==='daily_summary'?'summary':selected,lastQuestion);}else period.value=month;};
  const section=make('section'),grid=make('div','pa-grid'),extra=make('div','pa-grid'),more=make('details','pa-more');
  const palette={target:['#fff4ce','#b78100'],provider:['#f3e8ff','#8836b2'],services:['#e2efff','#1760c6'],collected:['#e3f5eb','#16834f'],review:['#fff0dc','#b9760c']};
  const primary=['summary','target','provider','services'];

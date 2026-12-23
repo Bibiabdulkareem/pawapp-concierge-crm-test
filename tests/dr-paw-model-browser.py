@@ -31,7 +31,7 @@ const api={
  report:(month,range=null)=>{
   if(!srAllowed()||!window.PAWAPP_AUTH?.session)throw Error('Report unavailable');
   window.test.reports.push(month);
-  return {from:range?.from||month+'-01',to:range?.to||(month==='2026-12'?'2026-12-16':month+'-28'),topCustomers:window.PAWAPP_AUTH.access.role==='admin'?{leaders:[{name:'Synthetic customer A',count:4}],unknown:1}:null,campaignPlatforms:window.PAWAPP_AUTH.access.role==='admin'?{groups:[{platform:'Meta Ads',count:3},{platform:'Snapchat',count:1}],recorded:true}:null,
+  return {mode:range?.mode||'month',from:range?.from||month+'-01',to:range?.to||(month==='2026-12'?'2026-12-16':month+'-28'),topCustomers:window.PAWAPP_AUTH.access.role==='admin'?{leaders:[{name:'Synthetic customer A',count:4}],unknown:1}:null,campaignPlatforms:window.PAWAPP_AUTH.access.role==='admin'?{groups:[{platform:'Meta Ads',count:3},{platform:'Snapchat',count:1}],recorded:true}:null,
    stats:{total:range?.mode==='day'?2:12,completed:8,pending:3,cancelled:1,fresh:new Set([1,2]),returning:new Set([3,4,5]),unknownPhone:1},
    total:{caseCount:5,total:100000n,paw:25000n,pawCollected:10000n},remaining:15000n,excess:false,
    goal:100000n,target:{remaining:75000n,percent:25,days:15},
@@ -69,7 +69,7 @@ with sync_playwright() as p:
    check(tag+' open assistant',open_dialog)
    def ask(q,expected,month=None):
     field.fill(q);field.press('Enter')
-    expect(result).to_contain_text(expected,timeout=3000)
+    expect(result.locator('.pa-turn').last).to_contain_text(expected,timeout=3000)
     if month:assert page.evaluate('window.test.reports.at(-1)')==month
    def label():
     note=dlg.locator('.pa-note')

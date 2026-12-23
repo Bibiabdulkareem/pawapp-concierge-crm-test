@@ -1769,12 +1769,39 @@ try {
   },
   today:localDate,cash,refresh,
   goalPercent:(earned,goal)=>epGoalStats(earned,goal).percent,
-  report:month=>{
+  report:async(month,range=null,kind='')=>{
    const today=localDate();
    if(!srAllowed()||!window.PAWAPP_AUTH?.session||!snapshot||!model||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2000-01'||month>today.slice(0,7))throw Error('Report unavailable');
-   const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null);
+   if(range&&(!['day'].includes(range.mode)||range.from!==range.to||range.from!==epDate(range.from)||range.from>today||range.from.slice(0,7)!==month))throw Error('Invalid report period');
+   const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null,range);
+   const admin=epAdmin(),auth=window.PAWAPP_AUTH,user=auth?.session?.user?.id||auth?.user?.id;
+   let topCustomers=null,campaignPlatforms=null;
+   if(admin&&kind==='top_customer'){
+    const groups=new Map(),seen=new Set();let unknown=0;
+    for(const c of snapshot.cases||[]){
+     const day=epDate(c.service_date),id=String(c.id??'');
+     if(!id||seen.has(id)||c.workflow_status==='cancelled'||!epBetween(day,result.from,result.to))continue;
+     seen.add(id);const phone=F.validPhone(c.client_phone);if(!phone){unknown++;continue;}
+     const name=String(c.client_name||'').trim(),g=groups.get(phone)||{name:'',count:0};
+     if(name&&name.length<=200&&name!=='—')g.name=name;g.count++;groups.set(phone,g);
+    }
+    const max=Math.max(0,...[...groups.values()].map(g=>g.count));
+    topCustomers={leaders:[...groups.values()].filter(g=>g.count===max).map(g=>({name:g.name||t('عميل بدون اسم','Unnamed customer'),count:g.count})),unknown};
+   }
+   if(admin&&kind==='campaign_platforms'){
+    const names={metaAds:'Meta Ads',snapchat:'Snapchat',tiktok:'TikTok',googleAds:'Google Ads / YouTube'};
+    try{
+     const {data,error}=await auth.client.rpc('test_campaign_id_outcomes_qa',{p_from:result.from,p_to:result.to});
+     if(error||!Array.isArray(data)||!data.every(row=>row&&Object.hasOwn(names,row.platform)&&typeof row.accountKey==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(row.accountKey)&&typeof row.campaignId==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(row.campaignId)&&Number.isSafeInteger(row.bookings)&&row.bookings>=0))throw Error('Campaign report unavailable');
+     const sets=new Map();
+     for(const row of data){if(row.bookings===0)continue;if(!sets.has(row.platform))sets.set(row.platform,new Set());sets.get(row.platform).add(row.accountKey+'|'+row.campaignId);}
+     campaignPlatforms={groups:[...sets].map(([p,s])=>({platform:names[p],count:s.size})).sort((a,b)=>b.count-a.count||a.platform.localeCompare(b.platform)),recorded:true,externalUnavailable:true};
+    }catch{campaignPlatforms=null;}
+   }
+   if(!srAllowed()||!window.PAWAPP_AUTH?.session||(window.PAWAPP_AUTH.session?.user?.id||window.PAWAPP_AUTH.user?.id)!==user||((kind==='top_customer'||kind==='campaign_platforms')&&!epAdmin())){topCustomers=null;campaignPlatforms=null;}
+
    const marketing=epAdmin()&&typeof summarizeMarketing==='function'?summarizeMarketing(snapshot.cases||[],model.lines||[],F.validPhone,{from:result.from,to:result.to}):null;
-   return {...result,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent),marketing:marketing?{cases:marketing.cases,completed:marketing.completed,groups:marketing.groups.map(g=>({key:g.key,cases:g.cases,completed:g.completed}))}:null};
+   return {...result,topCustomers,campaignPlatforms,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent),marketing:marketing?{cases:marketing.cases,completed:marketing.completed,groups:marketing.groups.map(g=>({key:g.key,cases:g.cases,completed:g.completed}))}:null};
   }
  });
 }catch(e){console.warn('TEST dashboard assistant unavailable',e);}

@@ -1769,7 +1769,8 @@ try {
    const today=localDate();
    if(!srAllowed()||!window.PAWAPP_AUTH?.session||!snapshot||!model||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2000-01'||month>today.slice(0,7))throw Error('Report unavailable');
    const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null);
-   return {...result,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent)};
+   const marketing=epAdmin()&&typeof summarizeMarketing==='function'?summarizeMarketing(snapshot.cases||[],model.lines||[],F.validPhone,{from:result.from,to:result.to}):null;
+   return {...result,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent),marketing:marketing?{cases:marketing.cases,completed:marketing.completed,groups:marketing.groups.map(g=>({key:g.key,cases:g.cases,completed:g.completed}))}:null};
   }
  });
 }catch(e){console.warn('TEST dashboard assistant unavailable',e);}

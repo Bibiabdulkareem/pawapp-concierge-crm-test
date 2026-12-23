@@ -8,9 +8,23 @@ jobs:
   contract:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/dr-paw-model-chat-20261223'
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - run: node tests/dr-paw-model-contract.mjs
+      - run: node tests/dr-paw-provider.mjs
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/dr-paw-model-chat-20261223'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check paw-assistant.js
+      - run: node --check finance-ui.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/dr-paw-model-browser.py

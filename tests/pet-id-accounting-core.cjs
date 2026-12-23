@@ -12,3 +12,13 @@ assert.throws(()=>report({...input,records:[row('X','P','monthly','2026-02-31','
 assert.throws(()=>report({...input,records:[row('X','P','monthly','2026-12-01','2.000',{kind:'refund'})]},'2026'),/unmatched_refund/);
 assert.equal(format(-1n),'-0.001');assert.deepEqual(period('2026-12'),{from:'2026-12-01',toExclusive:'2027-01-01'});
 console.log('PASS CRM-PETID-ACC: synthetic month/year, unique payers, plan, renewals, source dates, duplicates, refunds, KWD precision, incomplete coverage and non-Pet-ID exclusion.');
+const {monthlySummary}=require('../pet-id-accounting-core.js');
+const ms=monthlySummary(input,'2026');
+assert.equal(ms.length,12);assert.equal(ms[10].month,'2026-11');assert.equal(ms[10].summary.people,1);assert.equal(ms[11].summary.netCollections,'41.000');assert.equal(ms[0].summary.people,0);
+const limited=monthlySummary({...input,coverage:{complete:true,from:'2026-11-01',toExclusive:'2027-01-01'}},'2026');
+assert.equal(limited[0].status,'unavailable');assert.equal(limited[0].summary,null);assert.equal(limited[10].summary.gross,'20.000');
+assert.equal(monthlySummary(null,'2026').filter(r=>r.status==='unavailable').length,12);
+const samePayer=monthlySummary({...input,records:[...rows,row('Q11','P1','monthly','2026-11-01','2.000')]},'2026');
+assert.equal(samePayer[10].summary.people,2);assert.equal(samePayer[11].summary.people,3);assert.equal(report({...input,records:[...rows,row('Q11','P1','monthly','2026-11-01','2.000')]},'2026').summary.people,4);
+assert.throws(()=>monthlySummary(input,'2026-12'));
+console.log('PASS CRM-PETID-ACC-MONTHLY: 12 months, independent coverage, KWD, cross-month distinct people.');

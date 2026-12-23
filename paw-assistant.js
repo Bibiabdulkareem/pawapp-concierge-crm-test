@@ -229,7 +229,7 @@ function requestedMetric(query){
 function explicitlySummary(query,previous){
  const q=questionKey(query);
  if(/^(?:و|اما |and )?(?:اليوم|امس|الشهر اللي طاف|الشهر الماضي|الشهر السابق|هذا الشهر|هالشهر|الشهر الحالي|and last month|last month|this month|today|yesterday|شهر [0-9٠-٩]+)$/.test(q))return previous?.intent==='summary'||previous?.intent==='daily_summary';
- return /(?:^|\s)(?:ملخص|summary|overview)(?:\s|$)|(?:تقرير|report)\s+(?:(?:شهر|الشهر|الشركة|عام|الاداء|شغلنا|اليوم|امس|هذا|هالشهر|ديسمبر|نوفمبر|اكتوبر|سبتمبر|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس)|(?:of |for |the |our |whole )*(?:company|december|november|october|september|january|february|march|april|may|june|july|august|today|yesterday|month|performance|work))/.test(q);
+ return /(?:^|\s)(?:ملخص|summary|overview)(?:\s|$)|(?:تقرير|report)\s+(?:(?:شهر|الشهر|الشركة|عام|الاداء|شغلنا|اليوم|امس|هذا|هالشهر|ديسمبر|نوفمبر|اكتوبر|سبتمبر|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس)|(?:of |for |the |our |whole )*(?:company|december|november|october|september|january|february|march|april|may|june|july|august|today|yesterday|month|performance|work))/.test(q)||/\b(?:january|february|march|april|may|june|july|august|september|october|november|december|monthly|daily|today(?:'s)?|yesterday(?:'s)?|company|performance)\s+(?:company\s+|performance\s+|financial\s+)?report\b/.test(q);
 }
 async function naturalAsk(query,period){
  if(!authorized()||!dlg.open)return;

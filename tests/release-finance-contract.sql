@@ -37,7 +37,7 @@ END $$;
 RESET ROLE;
 DO $$ DECLARE cid bigint:=current_setting('fixture.booking_case')::bigint;c public.test_cases%rowtype;BEGIN SELECT * INTO c FROM public.test_cases WHERE id=cid;
  IF NOT c.client_paid OR c.client_due_date IS NOT NULL OR (SELECT sum(amount) FROM public.test_client_payments WHERE case_id=cid)<>23 OR (SELECT count(*) FROM public.test_client_payments WHERE case_id=cid)<>2 OR (SELECT sum(amount) FROM public.test_settlements WHERE case_id=cid)<>18 OR (SELECT count(*) FROM public.test_settlements WHERE case_id=cid)<>1 OR c.pawapp_amount<>5 THEN RAISE EXCEPTION 'Final totals broken';END IF;
- IF EXISTS(SELECT FROM public.fixture_finance_baseline b WHERE NOT EXISTS(SELECT FROM public.test_cases c WHERE to_jsonb(c)=b.row_data)) THEN RAISE EXCEPTION 'Unrelated cases changed';END IF;
+ IF EXISTS(SELECT FROM public.fixture_finance_baseline b WHERE NOT EXISTS(SELECT FROM public.test_cases baseline_case WHERE to_jsonb(baseline_case)=b.row_data)) THEN RAISE EXCEPTION 'Unrelated cases changed';END IF;
  RAISE NOTICE 'PASS 23.000 paid, 18.000 settled, 5.000 share; all unrelated fixture cases unchanged';
 END $$;
 SET ROLE authenticated;

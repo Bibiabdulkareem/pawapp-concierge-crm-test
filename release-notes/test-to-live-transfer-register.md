@@ -352,3 +352,8 @@ Status: VERIFIED read-only inventory; NOT ready for production release. Owner re
 ### CRM-RELEASE-DELTA-04 — selective CRM LIVE assembly
 - Website corrected build 237acf0f3f2734ed62aeb49338123531f10cef75, CI 51584421654 SUCCESS. Approved site source remains unchanged. Built LIVE-shaped output with synthetic credentials only; no hosted runtime yet.
 - Prepared direct assembly of ten approved CRM UI files from existing pinned overlay and LIVE base, no unrelated modules. Maps website editor, queue/booking/calendar, Forms and restricted QA workspace plus Dr.paw frontend to LIVE endpoints; no production writes. Historical Pet ID report and campaign QA-only RPC excluded from actual report activation until verified data source. Assistant backend remains next required adapter. New static assembly test pending CI. Recovery/hosting and real integrated checks remain blocked/unverified. No DNS change.
+
+
+### CRM-RELEASE-DELTA-05 — Dr.paw server adapter
+- Selective CRM assembly 8312aabd5de36f75bdd32e905436fcbbd5189cba: UI/static assembly job 159439594446 SUCCESS; database job not yet confirmed at this checkpoint. Ten files are generated in memory from approved sources; no deployed/live subtree changes.
+- Direct port of approved Dr.paw TEST provider/router into production-only candidate, existing role checks and local report logic retained. Separate LIVE Groq secret and explicit activation/privacy configuration required; no paid fallback, no external inference, no credentials copied. Fixture test pending CI. No production deployment. Remaining actual backup/restore evidence, production website host, endpoint configuration and integrated smoke verification. Historical Pet ID API remains deferred.

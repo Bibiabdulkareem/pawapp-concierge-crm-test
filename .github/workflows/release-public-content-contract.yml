@@ -123,3 +123,5 @@ jobs:
       - run: node tests/release-website-edge-contract.cjs
 
       - run: node tests/release-crm-live-assembly.cjs
+
+      - run: node tests/release-dr-paw-live.cjs

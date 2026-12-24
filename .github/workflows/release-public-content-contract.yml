@@ -92,6 +92,11 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/website-pet-link-fixture.sql
           fi
           psql -X -v ON_ERROR_STOP=1 -f tests/release-provider-pet-contract.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-backup-auth-fixture.sql
+          if test -f release-notes/prelive-candidate/02c-backup-auth.sql; then
+            PGOPTIONS='-c pawapp.release_stage=backup-auth-v1' psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-candidate/02c-backup-auth.sql
+          fi
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-backup-auth-contract.sql
   crm-overlay:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
     runs-on: ubuntu-24.04

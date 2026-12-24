@@ -19,7 +19,7 @@ CREATE OR REPLACE FUNCTION paw_web.active(d jsonb)
  STABLE
 AS $function$
 select d is not null and coalesce(nullif(d->>'start','')::timestamptz,'-infinity')<=now() and coalesce(nullif(d->>'end','')::timestamptz,'infinity')>now()
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION paw_web.event_media_allowed(d jsonb)
  RETURNS boolean
@@ -45,7 +45,7 @@ BEGIN
   END;
  END LOOP;
  RETURN true;
-END $function$
+END $function$;
 
 CREATE OR REPLACE FUNCTION paw_web.lost_public_allowed(d jsonb)
  RETURNS boolean
@@ -62,7 +62,7 @@ AS $function$
  AND (NOT(d?'storyEn') OR jsonb_typeof(d->'storyEn')='string')
  AND (coalesce(d->>'photo','')='' OR (jsonb_typeof(d->'photo')='string' AND length(d->>'photo')<=690000 AND d->>'photo' ~ '^data:image/jpeg;base64,/9j/[A-Za-z0-9+/=]+$'))
  AND translate(concat_ws(' ',d->>'nameAr',d->>'nameEn',d->>'storyAr',d->>'storyEn'),'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789') !~* '([0-9][[:space:]().+-]*){8,}|@|https?://|www[.]|(^|[^[:alnum:]_])(paw|web-test|case)[-[:space:]]*[0-9]+|(طلب|حالة|بلاغ)[[:space:]]*(رقم[[:space:]]*)?[#:]?[[:space:]]*[0-9]{3,}',false);
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.paw_live_public_site()
  RETURNS jsonb
@@ -101,7 +101,7 @@ AS $function$
  AND (x.kind<>'settings' OR x.id='settings')
  AND (x.kind<>'lost' OR (paw_web.lost_public_allowed(x.visible) AND EXISTS(
  SELECT 1 FROM paw_web.inbox q WHERE q.consent IS TRUE AND q.service='lost-and-found' AND q.case_id::text=x.visible->>'case')));
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.paw_live_public_clinic_directory(p_photos boolean)
  RETURNS jsonb
@@ -116,7 +116,7 @@ AS $function$
  FROM jsonb_array_elements(public.paw_live_public_site()) WITH ORDINALITY AS a(x,ord)
  WHERE (p_photos IS TRUE AND x->>'kind'='clinic' AND jsonb_typeof(x->'photo')='string' AND coalesce(x->>'photo','')<>'')
  OR (p_photos IS FALSE AND x->>'kind' IN ('clinic','service','settings','banner'));
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION public.paw_live_public_events(p_mode text, p_event_id text DEFAULT ''::text)
  RETURNS jsonb
@@ -133,7 +133,7 @@ AS $function$
  WHERE (p_mode='list' AND x->>'kind' IN ('event','service','settings'))
  OR (p_mode='covers' AND x->>'kind'='event' AND jsonb_typeof(x->'photo')='string' AND coalesce(x->>'photo','')<>'')
  OR (p_mode='detail' AND (x->>'kind' IN ('service','settings') OR (x->>'kind'='event' AND x->>'id'=p_event_id AND p_event_id~'^[A-Za-z0-9-]{1,100}$')));
-$function$
+$function$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA paw_web FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.paw_live_public_site() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.paw_live_public_events(text,text) FROM PUBLIC,anon,authenticated,service_role;

@@ -87,9 +87,17 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-activation-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-finance-fixture.sql
-          if test -f release-notes/prelive-draft/website-finance-fixture.sql; then
-            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/website-finance-fixture.sql
+          candidate=release-notes/prelive-candidate/04-website-finance.sql
+          if psql -X -v ON_ERROR_STOP=1 -f "$candidate" > /tmp/finance-release-guard.log 2>&1; then
+            echo 'Unguarded finance migration unexpectedly succeeded'; exit 1
           fi
+          grep -F 'Explicit website finance release stage required' /tmp/finance-release-guard.log
+          PGOPTIONS='-c pawapp.release_stage=website-finance-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate"
+          if PGOPTIONS='-c pawapp.release_stage=website-finance-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate" > /tmp/finance-collision.log 2>&1; then
+            echo 'Duplicate finance migration unexpectedly succeeded'; exit 1
+          fi
+          grep -F 'Website finance collision' /tmp/finance-collision.log
+          echo 'PASS guarded finance candidate and collision denial'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-finance-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-provider-pet-fixture.sql
           if test -f release-notes/prelive-draft/website-pet-link-fixture.sql; then

@@ -60,14 +60,22 @@ jobs:
           echo 'PASS actual migration guarded apply, collision denial, nonempty rollback denial, empty rollback and reinstall'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-public-content-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-role-auth-fixture.sql
-          if test -f release-notes/prelive-draft/qa-role-auth-fixture.sql; then
-            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/qa-role-auth-fixture.sql
+          candidate=release-notes/prelive-candidate/02a-role-auth.sql
+          if psql -X -v ON_ERROR_STOP=1 -f "$candidate" > /tmp/role-release-guard.log 2>&1; then
+            echo 'Unguarded release unexpectedly succeeded'; exit 1
           fi
+          grep -F 'Explicit release stage required' /tmp/role-release-guard.log
+          PGOPTIONS='-c pawapp.release_stage=website-role-auth-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate"
+          echo 'PASS actual 02a-role-auth.sql guarded installation'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-qa-role-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-editor-workspace-fixture.sql
-          if test -f release-notes/prelive-draft/editor-workspace-fixture.sql; then
-            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/editor-workspace-fixture.sql
+          candidate=release-notes/prelive-candidate/02b-editor-workspace.sql
+          if psql -X -v ON_ERROR_STOP=1 -f "$candidate" > /tmp/role-release-guard.log 2>&1; then
+            echo 'Unguarded release unexpectedly succeeded'; exit 1
           fi
+          grep -F 'Explicit release stage required' /tmp/role-release-guard.log
+          PGOPTIONS='-c pawapp.release_stage=website-editor-workspace-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate"
+          echo 'PASS actual 02b-editor-workspace.sql guarded installation'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-editor-workspace-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-fixture.sql
           if test -f release-notes/prelive-draft/website-intake-fixture.sql; then

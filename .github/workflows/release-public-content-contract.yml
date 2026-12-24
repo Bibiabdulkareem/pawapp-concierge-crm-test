@@ -1,0 +1,39 @@
+name: Release preparation - isolated database contract
+on:
+  push:
+    branches: ["test/release-preparation-20261224"]
+permissions:
+  contents: read
+jobs:
+  public-contract:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: paw_release_fixture
+          POSTGRES_PASSWORD: fixture-only-password
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -d paw_release_fixture" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: fixture-only-password
+      PGDATABASE: paw_release_fixture
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Execute isolated contract assertions
+        run: |
+          test "$PGHOST" = "127.0.0.1"
+          test "$PGDATABASE" = "paw_release_fixture"
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-preflight-fixture.sql
+          if test -f release-notes/prelive-draft/public-content-fixture.sql; then
+            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/public-content-fixture.sql
+          fi
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-public-content-contract.sql

@@ -119,3 +119,5 @@ jobs:
           persist-credentials: false
       - run: node tests/release-ui-overlay-contract.cjs
       - run: node tests/release-staff-overlay-contract.cjs
+
+      - run: node tests/release-website-edge-contract.cjs

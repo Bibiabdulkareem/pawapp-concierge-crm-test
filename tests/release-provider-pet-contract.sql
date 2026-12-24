@@ -40,7 +40,7 @@ DO $$ DECLARE cid bigint:=current_setting('fixture.direct_case')::bigint;BEGIN
 END $$;
 SELECT set_config('fixture.report_case','920003',false);
 SET ROLE authenticated;
-DO $ DECLARE cid bigint:=current_setting('fixture.direct_case')::bigint;BEGIN
+DO $$ DECLARE cid bigint:=current_setting('fixture.direct_case')::bigint;BEGIN
  BEGIN PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000003');RAISE EXCEPTION 'Wrong owner accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000004');RAISE EXCEPTION 'Unverified animal accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.paw_live_link_website_pet(920001,'60000000-0000-4000-8000-000000000001');RAISE EXCEPTION 'Legacy form modified';EXCEPTION WHEN insufficient_privilege THEN NULL;END;

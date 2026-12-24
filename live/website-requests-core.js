@@ -22,7 +22,39 @@ function appointmentAttention(cases,today,employee='all',provider='all'){
  }
  return [...rows.values()].sort((a,b)=>a.dueAt.localeCompare(b.dueAt)||a.caseId.localeCompare(b.caseId));
 }
-const api={isWebsite,confirmed,needsAction,queue,sourceMatches,pendingIds,calendarTarget,appointmentAttention};
+
+// Website intake stores localized answers in the existing notes column.
+// Keep recorded customer preferences separate from staff appointment_at.
+function requestDetails(c,t,html,full=false){
+ const notes=typeof c?.notes==='string'&&/^(?:\[Partner\]\s+)?\[PawApp Website\](?:\r?\n|$)/.test(c.notes)?c.notes.replace(/^(?:\[Partner\]\s+)?\[PawApp Website\][^\S\r\n]*(?:\r?\n|$)/,'').trim():'';
+ const labels=/^(?:Preferred day and time|اليوم والوقت المناسب|Check-in date|تاريخ الدخول|Check-out date|تاريخ الخروج|Dates and frequency|الأيام وعدد المرات)\s*•\s*(.+)$/u;
+ const requested=notes.split(/\r?\n/).map(l=>l.trim()).filter(l=>labels.test(l));
+ if(!requested.length&&/^\d{4}-\d{2}-\d{2}$/.test(String(c?.preferred_date??'')))requested.push(String(c.preferred_date));
+ let booked='';
+ if(c?.appointment_at&&Number.isFinite(Date.parse(c.appointment_at))){
+  const date=new Date(c.appointment_at);
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuwait',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
+  booked=kuwaitDay(c.appointment_at)+' · '+time;
+ }
+ const isConfirmed=['provider_confirmed','doctor_confirmed','appointment_completed','payment_completed','closed'].includes(c?.workflow_status);
+ const row=(key,label,value)=>'<div data-web-'+key+' style="margin:5px 0;overflow-wrap:anywhere"><span class="hint">'+html(label)+': </span><b style="white-space:pre-wrap">'+html(value)+'</b></div>';
+ const dates=(requested.length?row('requested-time',t('الموعد المطلوب من العميل','Requested by customer'),requested.join('\n')):'')+(booked?row('confirmed-time',isConfirmed?t('الموعد المؤكد بتوقيت الكويت','Confirmed appointment (Kuwait time)'):t('موعد مسجل غير مؤكد','Recorded appointment (not confirmed)'),booked):'');
+ if(!full)return dates;
+ return '<section data-web-original-details style="margin:12px 0;overflow-wrap:anywhere"><h3>'+html(t('تفاصيل طلب الموقع المسجلة','Recorded website request details'))+'</h3>'+dates+(notes?'<div class="hint" style="white-space:pre-wrap;overflow-wrap:anywhere">'+html(notes)+'</div>':'<p class="hint">'+html(t('لا توجد تفاصيل إضافية مسجلة في الطلب.','No additional recorded request details.'))+'</p>')+'</section>';
+}
+function attachmentMarkup(rows,caseId,t,html){
+ const items=(Array.isArray(rows)?rows:[]).filter(x=>String(x?.case_id)===String(caseId));
+ if(!items.length)return '<p class="hint">'+html(t('لا توجد مرفقات مسجلة.','No attachments recorded.'))+'</p>';
+ return items.map(x=>{
+  let url='';
+  try{const u=new URL(x.signed_url);if(u.protocol==='https:'&&u.hostname==='faireklbtnbcvvgiyyxd.supabase.co'&&!u.username&&!u.password&&!u.port&&u.pathname.startsWith('/storage/v1/object/sign/test-case-attachments/')&&u.searchParams.has('token'))url=u.href;}catch{}
+  const filename=String(x.file_name||t('مرفق','Attachment'));
+  const image=url&&['image/jpeg','image/png','image/webp'].includes(String(x.mime_type||'').toLowerCase());
+  return '<div class="card" style="box-shadow:none;margin:6px 0;min-width:0;overflow-wrap:anywhere"><b>'+html(filename)+'</b>'+(url?'<div><a class="btn soft" href="'+html(url)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" style="display:inline-block;margin:6px 0">'+html(t('فتح المرفق','Open attachment'))+'</a></div>':'<p class="hint">'+html(t('الملف غير متاح حالياً.','File unavailable.'))+'</p>')+(image?'<a href="'+html(url)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img src="'+html(url)+'" alt="'+html(filename)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer" style="display:block;max-width:100%;max-height:260px;object-fit:contain;border-radius:8px"></a>':'')+'</div>';
+ }).join('');
+}
+
+const api={isWebsite,confirmed,needsAction,queue,sourceMatches,pendingIds,calendarTarget,appointmentAttention,requestDetails,attachmentMarkup};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else root.PawWebsiteRequests=api;
 })(typeof window==='object'?window:globalThis);

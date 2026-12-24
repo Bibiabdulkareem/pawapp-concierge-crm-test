@@ -890,6 +890,14 @@ window.sourceLabel = function(src){
       return data;
     }
 
+    window.pawListWebsiteAttachments=async function(id){
+      const caseId=Number(id);
+      if(!canEditAttachments()||!Number.isSafeInteger(caseId)||caseId<=0)throw new Error('Attachment permission required');
+      const data=await attachmentJson({action:'list',case_id:caseId});
+      if(!canEditAttachments()||!Array.isArray(data.attachments))throw new Error('Attachments unavailable');
+      return data.attachments.filter(x=>String(x.case_id)===String(caseId));
+    };
+
     window.loadCaseAttachments=async function(id){
       ensureAttachmentUI();
       const list=document.getElementById('caseAttachmentList');

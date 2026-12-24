@@ -37,3 +37,8 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/public-content-fixture.sql
           fi
           psql -X -v ON_ERROR_STOP=1 -f tests/release-public-content-contract.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-role-auth-fixture.sql
+          if test -f release-notes/prelive-draft/qa-role-auth-fixture.sql; then
+            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/qa-role-auth-fixture.sql
+          fi
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-qa-role-contract.sql

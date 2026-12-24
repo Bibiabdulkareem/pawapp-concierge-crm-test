@@ -14,6 +14,8 @@ assert.match(r['finance-ui.js'],/calFocusCase/);
 assert.match(r['finance-ui.js'],/renderWebsiteQueue/);
 assert.doesNotMatch(r['finance-ui.js'],/paw_test_(?:website_case_ids|save_website_bundle)|fccvnotgsmxirhztveai|WEB-TEST-/);
 assert.match(r['finance-ui.js'],/PawWebsiteReleasePreview/);
+assert.match(r['index.html'],/connect-src 'none'; form-action 'none'/);
+assert.match(r['finance-entry.js'],/Offline assembly only/);
 assert.match(r['website-booking-ui.js'],/val\('pwSettleRef'\)\.trim\(\)/);
 const section=(s,a,b)=>{const start=s.indexOf(a),end=s.indexOf(b,start+1);assert.ok(start>=0&&end>start,a);return s.slice(start,end)};
 assert.equal(section(r['finance-ui.js'],'/* LIVE monthly Concierge target','function homeFollowupCounts'),section(live,'/* LIVE monthly Concierge target','function homeFollowupCounts'));

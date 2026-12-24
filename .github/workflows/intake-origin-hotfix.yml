@@ -1,0 +1,16 @@
+name: Intake origin hotfix - isolated
+on:
+  push:
+    branches: ["test/release-preparation-20261224"]
+    paths: ["release-notes/intake-origin-hotfix/**", ".github/workflows/intake-origin-hotfix.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --version && node release-notes/intake-origin-hotfix/test.mjs

@@ -78,9 +78,13 @@ jobs:
           echo 'PASS actual 02b-editor-workspace.sql guarded installation'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-editor-workspace-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-fixture.sql
-          if test -f release-notes/prelive-draft/website-intake-fixture.sql; then
-            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/website-intake-fixture.sql
+          candidate=release-notes/prelive-candidate/03-website-intake.sql
+          if psql -X -v ON_ERROR_STOP=1 -f "$candidate" > /tmp/intake-release-guard.log 2>&1; then
+            echo 'Unguarded intake release unexpectedly succeeded'; exit 1
           fi
+          grep -F 'Explicit website intake release stage required' /tmp/intake-release-guard.log
+          PGOPTIONS='-c pawapp.release_stage=website-intake-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate"
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-activation-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-finance-fixture.sql
           if test -f release-notes/prelive-draft/website-finance-fixture.sql; then

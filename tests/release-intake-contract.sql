@@ -43,3 +43,13 @@ DO $$ BEGIN IF jsonb_array_length(public.paw_live_website_case_ids())<>2 THEN RA
 SELECT set_config('fixture.uid','00000000-0000-4000-8000-000000000011',false),set_config('fixture.sid','10000000-0000-4000-8000-000000000011',false);
 DO $$ BEGIN BEGIN PERFORM public.paw_live_website_case_ids();RAISE EXCEPTION 'Marketing private IDs allowed';EXCEPTION WHEN insufficient_privilege THEN NULL;END;RAISE NOTICE 'PASS marketing denied private receipt IDs';END $$;
 RESET ROLE;
+
+-- Test-only small limit; no production activation or policy inferred.
+UPDATE paw_web.intake_config SET daily_limit=2 WHERE singleton;
+SET ROLE service_role;
+DO $$ DECLARE p jsonb:='{"key":"30000000-0000-4000-8000-000000000009","service":"concierge","locale":"en","answers":{"name":"Fixture requester","phone":"12345678","help":"Synthetic help"},"postConsent":false}';BEGIN
+ BEGIN PERFORM public.paw_live_website_v2(p,NULL,false);RAISE EXCEPTION 'Configured quota not enforced';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'daily intake limit' THEN RAISE;END IF;END;
+ RAISE NOTICE 'PASS configurable intake limit enforced';
+END $$;
+RESET ROLE;
+UPDATE paw_web.intake_config SET daily_limit=30 WHERE singleton;

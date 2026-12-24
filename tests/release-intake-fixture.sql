@@ -17,3 +17,9 @@ INSERT INTO paw_web.items(id,kind,draft,visible) VALUES
 CREATE TABLE public.fixture_intake_baseline AS SELECT to_jsonb(c) row_data FROM public.test_cases c;
 REVOKE ALL ON public.fixture_intake_baseline FROM PUBLIC,anon,authenticated,service_role;
 INSERT INTO storage.objects VALUES ('test-case-attachments','website-live/30000000-0000-4000-8000-000000000002/'||repeat('a',64)||'.jpg');
+
+-- Synthetic storage metadata mirrors the existing private LIVE bucket; no real storage access.
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+CREATE TABLE storage.buckets(id text PRIMARY KEY,public boolean NOT NULL);
+ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
+INSERT INTO storage.buckets VALUES('test-case-attachments',false);

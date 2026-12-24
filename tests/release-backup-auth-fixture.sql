@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 DO $$ BEGIN IF current_database()<>'paw_release_fixture' THEN RAISE EXCEPTION 'Fixture only';END IF;END $$;
 -- Only synthetic records in ephemeral PostgreSQL. Actual LIVE routines, no production payload.
+ALTER TABLE public.test_followups ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
 CREATE TABLE IF NOT EXISTS public.test_activity_log(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.test_transport_jobs(id uuid PRIMARY KEY DEFAULT gen_random_uuid());
 CREATE TABLE IF NOT EXISTS public.test_installment_schedule(id uuid PRIMARY KEY DEFAULT gen_random_uuid());

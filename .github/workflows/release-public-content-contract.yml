@@ -201,3 +201,70 @@ jobs:
           PY
           python tests/release-final-ui-browser.py
           python tests/release-final-forms-browser.py
+
+  pet-id-final-browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 523c3d3a7e2ae037792064a45d4dfe112db0ca6d
+          persist-credentials: false
+      - run: |
+          node --check live/finance-ui.js
+          node --check live/finance-entry.js
+          node --check live/pet-id-accounting-ui.js
+          node --check live/pet-id-accounting-core.js
+          node tests/pet-id-accounting-core.cjs
+          pip install playwright==1.51.0
+          python -m playwright install chromium --with-deps
+      - name: Verify approved report layout, navigation and no data or network
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright, expect
+          core=Path('live/pet-id-accounting-core.js').read_text()
+          ui=Path('live/pet-id-accounting-ui.js').read_text()
+          finance=Path('live/finance-ui.js').read_text()
+          start=finance.index('function renderSmartReports(){')
+          end=finance.index('\nfunction render(){',start)
+          nav=finance[start:end]
+          assert '<section id="pawPetIdAccounting" hidden></section>' in Path('live/index.html').read_text()
+          assert 'pet-id-accounting-ui.js?v=20261224-live' in Path('live/finance-entry.js').read_text()
+          assert 'data-pid-demo' not in ui and 'QA-MONTH' not in ui and 'fccvnotgsmxirhztveai' not in ui
+          with sync_playwright() as p:
+            browser=p.chromium.launch()
+            for width in (390,768,1440):
+              for lang in ('ar','en'):
+                page=browser.new_page(viewport={'width':width,'height':900}); errors=[]; requests=[]
+                page.on('pageerror',lambda e:errors.append(str(e)))
+                def route(r):
+                  if r.request.url=='https://fixture.invalid/live/':r.fulfill(status=200,content_type='text/html',body='<html><body><main id="reports" class="active"><div id="pawSmartTabs"></div><section id="pawSmartReport" hidden></section><section id="pawPetIdAccounting" hidden></section><div id="oldReport">Existing report</div></main></body></html>')
+                  else:requests.append(r.request.url);r.abort()
+                page.route('**/*',route);page.goto('https://fixture.invalid/live/')
+                page.evaluate("lang=>{document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';window.PawI18n={language:lang,t:(ar,en)=>lang==='ar'?ar:en};window.PAWAPP_AUTH={session:{user:{id:'fixture'}},user:{id:'fixture'},access:{role:'accountant'},client:{supabaseUrl:'https://faireklbtnbcvvgiyyxd.supabase.co'}}}",lang)
+                page.add_script_tag(content=core);page.add_script_tag(content=ui)
+                page.add_script_tag(content="const el=id=>document.getElementById(id),t=(a,b)=>window.PawI18n.t(a,b),html=s=>s,srAllowed=()=>['admin','accountant'].includes(window.PAWAPP_AUTH.access.role),srInstall=()=>{};let srTab='accounting',srLast=null,snapshot=null,model=null;"+nav+'\nrenderSmartReports();')
+                panel=page.locator('#pawPetIdAccounting');expect(panel).not_to_be_visible()
+                page.locator('[data-sr-tab=petid]').click();expect(panel).to_be_visible()
+                expect(panel.locator('[data-pid-state]')).to_have_attribute('data-pid-state','unavailable')
+                expect(panel.locator('[data-pid-metric=people]')).to_have_text('—')
+                expect(panel.locator('[data-pid-month-summary]')).to_have_count(12)
+                assert panel.locator('[data-pid-demo]').count()==0 and panel.locator('[data-pid-row]').count()==0
+                for metric in panel.locator('[data-pid-metric]').all():expect(metric).to_have_text('—')
+                panel.locator('[data-pid-mode]').select_option('year');panel.locator('[data-pid-year]').fill('2025');panel.locator('[data-pid-apply]').click()
+                expect(panel.locator('[data-pid-month-summary="2025-11"]')).to_have_attribute('data-status','unavailable')
+                panel.locator('[data-pid-open-month="2025-11"]').click();expect(panel.locator('[data-pid-month]')).to_have_value('2025-11')
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                page.locator('[data-sr-tab=accounting]').click();expect(panel).not_to_be_visible()
+                page.locator('[data-sr-tab=smart]').click();expect(panel).not_to_be_visible()
+                page.locator('[data-sr-tab=petid]').click()
+                for role in ('operations','marketing_manager','qa_tester','read_only',''):
+                  page.evaluate("r=>{window.PAWAPP_AUTH.access.role=r;renderSmartReports()}",role);expect(panel).not_to_be_visible();assert page.locator('[data-sr-tab=petid]').count()==0 or page.locator('#pawSmartTabs').is_hidden()
+                page.evaluate("()=>{window.PAWAPP_AUTH.access.role='admin';renderSmartReports()}");page.locator('[data-sr-tab=petid]').click();expect(panel).to_be_visible()
+                page.evaluate("()=>{window.PAWAPP_AUTH.session=null;renderSmartReports()}");expect(panel).not_to_be_visible();assert page.locator('[data-sr-tab=petid]').count()==0
+                assert not errors,errors;assert not requests,requests
+                page.close();print('PASS Pet ID unavailable/no-sample, navigation, roles',lang,width,flush=True)
+            browser.close()
+          PY

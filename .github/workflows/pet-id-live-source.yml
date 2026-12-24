@@ -1,0 +1,24 @@
+name: Pet ID live read-only source candidate
+on:
+  push:
+    branches: ["test/release-preparation-20261224"]
+    paths: ["release-notes/pet-id-live-source/**", ".github/workflows/pet-id-live-source.yml"]
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check release-notes/pet-id-live-source/index.js && node release-notes/pet-id-live-source/test.cjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 960abe02b29e193ce90d0411c89e1d5daa2a23b9
+          path: candidate
+          persist-credentials: false
+      - run: node --check candidate/live/pet-id-accounting-ui.js && node --check candidate/live/finance-entry.js
+      - run: pip install playwright==1.51.0 && python -m playwright install chromium --with-deps
+      - run: python release-notes/pet-id-live-source/ui-test.py

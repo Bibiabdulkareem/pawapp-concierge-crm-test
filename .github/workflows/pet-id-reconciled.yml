@@ -1,0 +1,23 @@
+name: Pet ID full source reconciliation candidate
+on:
+  push:
+    branches: ["test/release-preparation-20261224"]
+    paths: ["release-notes/pet-id-reconciled/**", ".github/workflows/pet-id-reconciled.yml"]
+permissions:
+  contents: read
+jobs:
+  reconciliation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check release-notes/pet-id-reconciled/index.js && node release-notes/pet-id-reconciled/test.cjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 747ea4afd5775b7f6b81b6d9ad877e9109ae4b0e
+          path: candidate
+          persist-credentials: false
+      - run: node --check candidate/live/pet-id-accounting-ui.js && node --check candidate/live/finance-entry.js
+      - run: python release-notes/pet-id-reconciled/browser-native.py

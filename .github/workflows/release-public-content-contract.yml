@@ -47,3 +47,8 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/editor-workspace-fixture.sql
           fi
           psql -X -v ON_ERROR_STOP=1 -f tests/release-editor-workspace-contract.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-fixture.sql
+          if test -f release-notes/prelive-draft/website-intake-fixture.sql; then
+            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/website-intake-fixture.sql
+          fi
+          psql -X -v ON_ERROR_STOP=1 -f tests/release-intake-contract.sql

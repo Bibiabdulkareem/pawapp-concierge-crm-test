@@ -14,3 +14,5 @@ jobs:
           persist-credentials: false
       - run: node --check live/website-requests-core.js && node --check live/website-booking-ui.js && node --check live/finance-ui.js && node --check live/app.js
       - run: node tests/website-request-details.cjs
+
+      - run: python tests/website-request-details-browser.py

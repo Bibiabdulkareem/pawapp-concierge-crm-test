@@ -62,3 +62,12 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/website-pet-link-fixture.sql
           fi
           psql -X -v ON_ERROR_STOP=1 -f tests/release-provider-pet-contract.sql
+  crm-overlay:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node tests/release-ui-overlay-contract.cjs

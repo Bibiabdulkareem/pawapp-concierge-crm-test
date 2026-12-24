@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - run: node --check live/app.js && node --check live/finance-ui.js
       - run: node tests/website-followup-speed-regression.cjs baseline

@@ -15,7 +15,7 @@ INSERT INTO paw_web.items(id,kind,draft,visible) VALUES
 ('expired-event','event','{}',jsonb_build_object('nameEn','Expired','end',(now()-interval '1 day')::text)),
 ('clinic-a','clinic','{}','{"nameEn":"Public clinic","phone":"12345678","photo":"data:image/jpeg;base64,/9j/clinic","private":"DO_NOT_EXPOSE"}'),
 ('guide-a','guide','{}','{"nameEn":"Guide"}'),
-('lost-no-consent','lost','{}','{"nameEn":"Missing pet","case":"900001"}'),
+('lost-no-consent','lost','{}','{"nameAr":"Missing pet Arabic","nameEn":"Missing pet","case":"900001"}'),
 ('settings','settings','{}','{"nameEn":"Settings","phone":"99999999","whatsapp":"99999999","private":"DO_NOT_EXPOSE"}');
 SET ROLE anon;
 DO $$ DECLARE j jsonb; e jsonb; c jsonb; BEGIN

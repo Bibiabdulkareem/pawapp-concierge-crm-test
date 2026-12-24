@@ -1,0 +1,5 @@
+# Public content release draft (offline only)
+- Based on verified TEST projections, with new production-specific names. Existing LIVE case ID is bigint; new schema and RPC names confirmed absent by read-only inventory. No existing production table changes.
+- Fixture-only SQL intentionally aborts outside paw_release_fixture; NOT an executable LIVE migration. RLS on new private tables, no direct grants, narrow public projection and split media functions. No initial data copied. Production catalog/services, clinics, events and media must be explicitly approved and entered as real content; do not import TEST records.
+- RED CI 51534639947 / job 159268888077: missing public feed. Corrected the synthetic lost-pet fixture to include both required localized names, consistent with already approved privacy validation; assertion unchanged.
+- Pending: review production contact and settings allowlist, exact deployable schema and recovery, production website endpoint adapter, staff editor and role/MFA, intake receipt/attachments, booking/payment contracts. No actual production authorization, no staff activation.

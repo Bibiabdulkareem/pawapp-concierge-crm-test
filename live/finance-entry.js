@@ -29,7 +29,7 @@
     await script('website-requests-core.js?v=20261224-preview');
     await script('website-booking-ui.js?v=20261224-preview');
     await script('finance-ui.js?v=3.24-'+Date.now());
-    try{await script('pet-id-accounting-core.js?v=20261224-live');await script('pet-id-accounting-ui.js?v=20261224-live');}catch(e){console.warn('Optional Pet ID report unavailable',e);}
+    try{await script('pet-id-accounting-core.js?v=20261224-live');await script('pet-id-accounting-ui.js?v=20261224-real-source1');}catch(e){console.warn('Optional Pet ID report unavailable',e);}
     try{await script('paw-assistant.js?v=20261224-release');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}
     // Optional campaign attribution is deferred; use recorded CRM sources.
     await script('app.js?v=3.24-'+Date.now());

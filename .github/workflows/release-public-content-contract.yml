@@ -67,6 +67,14 @@ jobs:
           grep -F 'Explicit release stage required' /tmp/role-release-guard.log
           PGOPTIONS='-c pawapp.release_stage=website-role-auth-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate"
           echo 'PASS actual 02a-role-auth.sql guarded installation'
+          rollback=release-notes/prelive-candidate/02a-role-auth-rollback.sql
+          psql -X -v ON_ERROR_STOP=1 -c "insert into public.test_employee_access(email,role) values ('rollback-check@fixture.invalid','qa_tester')"
+          if PGOPTIONS='-c pawapp.release_stage=website-role-auth-rollback-v1' psql -X -v ON_ERROR_STOP=1 -f "$rollback" > /tmp/auth-rollback.log 2>&1; then exit 1; fi
+          grep -F 'QA accounts exist' /tmp/auth-rollback.log
+          psql -X -v ON_ERROR_STOP=1 -c "delete from public.test_employee_access where email='rollback-check@fixture.invalid'"
+          PGOPTIONS='-c pawapp.release_stage=website-role-auth-rollback-v1' psql -X -v ON_ERROR_STOP=1 -f "$rollback"
+          PGOPTIONS='-c pawapp.release_stage=website-role-auth-v1' psql -X -v ON_ERROR_STOP=1 -f "$candidate"
+          echo 'PASS targeted role rollback and reapply'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-qa-role-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-editor-workspace-fixture.sql
           candidate=release-notes/prelive-candidate/02b-editor-workspace.sql

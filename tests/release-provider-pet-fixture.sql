@@ -53,3 +53,7 @@ RESET ROLE;
 INSERT INTO public.test_cases(id,source,client_name,client_phone,pet_type,intake_details,workflow_status,service_date) VALUES
 (920001,'booking_form','Fixture owner','+965 00000071','cat','{"pet_name":"fixture cat a"}','new_request',CURRENT_DATE),
 (920002,'pet_information_form','Fixture owner','00000071','cat','{"pet_name":"Fixture Cat A"}','new_request',CURRENT_DATE);
+-- Same-phone found report must never imply ownership. Synthetic only.
+INSERT INTO public.test_cases(id,source,client_name,client_phone,pet_type,workflow_status,service_date) VALUES(920003,'website','Fixture reporter','00000071','cat','new_request',CURRENT_DATE);
+INSERT INTO paw_web.inbox(case_id,service,src,consent) VALUES(920003,'lost-and-found','direct',false);
+INSERT INTO paw_web.receipts(request_id,fingerprint,case_id) VALUES('61000000-0000-4000-8000-000000000009','fixture-report-only',920003);

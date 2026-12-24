@@ -38,10 +38,13 @@ DO $$ DECLARE cid bigint:=current_setting('fixture.direct_case')::bigint;BEGIN
  RAISE NOTICE 'PASS legacy named pet matching preserved, unnamed website request not guessed';
  IF to_regprocedure('public.paw_live_link_website_pet(bigint,uuid)') IS NULL THEN RAISE EXCEPTION 'RED: verified website pet linking missing';END IF;
 END $$;
+SELECT set_config('fixture.report_case','920003',false);
 SET ROLE authenticated;
-DO $$ DECLARE cid bigint:=current_setting('fixture.direct_case')::bigint;BEGIN
+DO $ DECLARE cid bigint:=current_setting('fixture.direct_case')::bigint;BEGIN
  BEGIN PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000003');RAISE EXCEPTION 'Wrong owner accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  BEGIN PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000004');RAISE EXCEPTION 'Unverified animal accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.paw_live_link_website_pet(920001,'60000000-0000-4000-8000-000000000001');RAISE EXCEPTION 'Legacy form modified';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+ BEGIN PERFORM public.paw_live_link_website_pet(current_setting('fixture.report_case')::bigint,'60000000-0000-4000-8000-000000000001');RAISE EXCEPTION 'Found report accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
  PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000001');
  PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000001');
  BEGIN PERFORM public.paw_live_link_website_pet(cid,'60000000-0000-4000-8000-000000000002');RAISE EXCEPTION 'Existing link overwritten';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Existing pet association requires review' THEN RAISE;END IF;END;

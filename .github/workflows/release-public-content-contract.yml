@@ -125,3 +125,22 @@ jobs:
       - run: node tests/release-crm-live-assembly.cjs
 
       - run: node tests/release-dr-paw-live.cjs
+
+  release-bundle:
+    needs: [public-contract, crm-overlay]
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Materialize review files
+        id: pack
+        run: node release-notes/prelive-candidate/package-release.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pawapp-selective-release-review
+          path: ${{ steps.pack.outputs.directory }}
+          retention-days: 7
+          if-no-files-found: error

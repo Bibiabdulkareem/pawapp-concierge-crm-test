@@ -2553,9 +2553,12 @@ window.sourceLabel = function(src){
 
     function followupCaseHeader(c,badge){
       const pr=byProvider(c.providerId);
+      const t=(ar,en)=>window.PawI18n?.t(ar,en)??ar;
+      const requested=String(c.requested_service||c.service_name||c.service||'').trim();
       return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">'+
-        '<div><h3 style="margin:0">'+esc(c.client_name||'عميل')+'</h3>'+
-        '<div class="hint">PAW-'+String(c.id).padStart(4,'0')+' • '+esc(pr.name)+'</div></div>'+
+        '<div style="min-width:0;overflow-wrap:anywhere"><h3 style="margin:0">'+esc(c.client_name||t('عميل','Customer'))+'</h3>'+
+        '<div class="hint">PAW-'+String(c.id).padStart(4,'0')+' • '+esc(pr.name)+'</div>'+
+        '<div data-followup-requested-service style="margin-top:7px;line-height:1.5"><span class="hint">'+esc(t('الخدمة المطلوبة','Requested service'))+': </span><b>'+esc(requested||t('غير محددة','Not specified'))+'</b></div></div>'+
         badge+'</div>';
     }
 

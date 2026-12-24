@@ -36,11 +36,14 @@ function renderWebsiteQueue(){
  if(!host||!section)return [];
  section.hidden=!mayWrite();
  if(!mayWrite())return [];
- const initial=W?.queue(snapshot?.cases,websiteIds)||[];const rows=[...new Map([...initial,...(snapshot?.cases||[]).filter(c=>websiteOutstanding(c).length>0)].map(c=>[String(c.id),c])).values()];
+ const initial=W?.queue(snapshot?.cases,websiteIds)||[];
+ const outstandingById=new Map();
+ for(const c of snapshot?.cases||[]){if(websiteCase(c)){const issues=websiteOutstanding(c);if(issues.length)outstandingById.set(String(c.id),issues);}}
+ const rows=[...new Map([...initial,...(snapshot?.cases||[]).filter(c=>outstandingById.has(String(c.id)))].map(c=>[String(c.id),c])).values()];
  set('fuWebsite',websiteIds===null?'—':rows.length);
  if(websiteIds===null){host.innerHTML='<p class="hint">'+html(t('تعذر تحديد طلبات الموقع. حدّثي الصفحة.','Website requests unavailable. Refresh to retry.'))+'</p>';return [];}
- const label=c=>c.workflow_status==='new_request'?t('يحتاج تواصل','Contact needed'):c.appointment_at?webOutstandingLabels(websiteOutstanding(c))||t('موعد يحتاج متابعة','Appointment follow-up'):t('بانتظار استكمال وتأكيد الموعد','Awaiting completion and confirmation');
- host.innerHTML=rows.length?rows.map(c=>'<article class="card provider" style="min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">'+html(c.client_name||t('عميل','Customer'))+'</h3><span class="status partial">'+html(label(c))+'</span></div><div class="hint">WEB-'+html(c.id)+' · '+html(c.requested_service||c.service_name||'—')+'</div><div class="hint">'+html(c.client_phone||'—')+' · '+html(db.staff.find(e=>String(e.id)===String(c.employee_id))?.name||t('غير معيّنة','Unassigned'))+'</div><button type="button" class="btn primary" data-web-request="'+html(c.id)+'" style="margin-top:10px;width:100%">'+html(t('استكمال الطلب','Complete request'))+'</button><button type="button" class="btn soft" data-web-schedule="'+html(c.id)+'" style="margin-top:8px;width:100%">'+html(t('تأكيد الموعد والتقويم','Confirm appointment'))+'</button></article>').join(''):'<p class="hint">'+html(t('لا توجد طلبات موقع تحتاج استكمالاً حالياً.','No website requests awaiting action.'))+'</p>';
+ const label=c=>c.workflow_status==='new_request'?t('يحتاج تواصل','Contact needed'):c.appointment_at?webOutstandingLabels(outstandingById.get(String(c.id))||[])||t('موعد يحتاج متابعة','Appointment follow-up'):t('بانتظار استكمال وتأكيد الموعد','Awaiting completion and confirmation');
+ host.innerHTML=rows.length?rows.map(c=>'<article class="card provider" style="min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">'+html(c.client_name||t('عميل','Customer'))+'</h3><span class="status partial">'+html(label(c))+'</span></div><div class="hint">WEB-'+html(c.id)+'</div><div data-followup-requested-service style="margin:7px 0;line-height:1.5"><span class="hint">'+html(t('الخدمة المطلوبة','Requested service'))+': </span><b>'+html(c.requested_service||c.service_name||t('غير محددة','Not specified'))+'</b></div><div class="hint">'+html(c.client_phone||'—')+' · '+html(db.staff.find(e=>String(e.id)===String(c.employee_id))?.name||t('غير معيّنة','Unassigned'))+'</div><button type="button" class="btn primary" data-web-request="'+html(c.id)+'" style="margin-top:10px;width:100%">'+html(t('استكمال الطلب','Complete request'))+'</button><button type="button" class="btn soft" data-web-schedule="'+html(c.id)+'" style="margin-top:8px;width:100%">'+html(t('تأكيد الموعد والتقويم','Confirm appointment'))+'</button></article>').join(''):'<p class="hint">'+html(t('لا توجد طلبات موقع تحتاج استكمالاً حالياً.','No website requests awaiting action.'))+'</p>';
  host.querySelectorAll('[data-web-request]').forEach(b=>b.onclick=()=>{if(mayWrite()&&rows.some(c=>String(c.id)===b.dataset.webRequest))window.openCaseDetails(Number(b.dataset.webRequest));});
  host.querySelectorAll('[data-web-schedule]').forEach(b=>b.onclick=()=>openWebsiteAppointment(b.dataset.webSchedule));
  return rows;
@@ -159,8 +162,10 @@ async function refresh(){
   lastRefreshAt=null;
   const next=await rpc('test_finance_snapshot');
   const projected=F.project(next);
-  await Promise.all([loadSeptemberReviews(),loadPeriodSettlements(),loadRecordedPayments(),loadMonthlyTargets(),epLoadTargets()]);
-  snapshot=next;model=projected;await loadWebsiteSources();render();
+  // All reads remain after the authoritative post-write snapshot. Independent
+  // auxiliary reads can overlap; no extra network round trip for website IDs.
+  await Promise.all([loadSeptemberReviews(),loadPeriodSettlements(),loadRecordedPayments(),loadMonthlyTargets(),epLoadTargets(),loadWebsiteSources()]);
+  snapshot=next;model=projected;render();
   lastRefreshAt=Date.now();
   return next;
  })();
@@ -175,7 +180,15 @@ function refreshForNavigation(){
  return refresh();
 }
 const legacyFollowups=window.renderAutomaticFollowups,legacyCases=window.renderCases,legacyOpen=window.openCaseDetails,legacyShowPage=window.showPage,legacyNewCase=window.openNewCase;
-function linesFor(id){return model?.lines.filter(l=>l.caseId===String(id))||[]}
+let indexedModel=null,indexedLines=new Map();
+function linesFor(id){
+ if(indexedModel!==model){
+  indexedLines=new Map();
+  for(const line of model?.lines||[]){const key=line.caseId;let group=indexedLines.get(key);if(!group){group=[];indexedLines.set(key,group);}group.push(line);}
+  indexedModel=model;
+ }
+ return (indexedLines.get(String(id))||[]).slice();
+}
 function findLine(id,component){return linesFor(id).find(l=>l.component===component)}
 function providerName(id){return snapshot?.providers.find(p=>String(p.id)===String(id))?.name||'غير محدد'}
 function pawClinicOf(id){return window.PawProviderAffiliations?.clinicFor(id)||''}

@@ -16,7 +16,7 @@ ALTER TABLE public.test_followups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.test_client_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.test_settlements ENABLE ROW LEVEL SECURITY;
 UPDATE public.test_cases SET workflow_status='new_request',client_name='Fixture web request',notes='PRIVATE_FINANCE_SENTINEL' WHERE id=900001;
-INSERT INTO public.test_cases(id,fixture_protected,workflow_status,client_name,total_amount,reason) VALUES (900002,'untouched','new_request','Paid fixture',25,'private reason'),(900003,'untouched','new_request','Nonwebsite fixture',0,'private reason'),(900004,'untouched','new_request','Payment fixture',0,'private reason'),(900005,'untouched','new_request','Settlement fixture',0,'private reason');
+INSERT INTO public.test_cases(id,fixture_protected,workflow_status,client_name,total_amount,reason) VALUES (900002,'untouched','new_request','Paid fixture',25,'Website request reason'),(900003,'untouched','new_request','Nonwebsite fixture',0,'private reason'),(900004,'untouched','new_request','Payment fixture',0,'Website request reason'),(900005,'untouched','new_request','Settlement fixture',0,'Website request reason');
 INSERT INTO paw_web.inbox(case_id,service,src,consent) VALUES (900002,'clinic','web',false),(900004,'clinic','web',false),(900005,'clinic','web',false);
 INSERT INTO public.test_client_payments(case_id,amount) VALUES(900004,3);
 INSERT INTO public.test_settlements(case_id,amount) VALUES(900005,3);

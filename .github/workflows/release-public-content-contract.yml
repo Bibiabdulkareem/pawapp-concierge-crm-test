@@ -117,6 +117,23 @@ jobs:
             PGOPTIONS='-c pawapp.release_stage=backup-auth-v1' psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-candidate/02c-backup-auth.sql
           fi
           psql -X -v ON_ERROR_STOP=1 -f tests/release-backup-auth-contract.sql
+          # Restore only exact previous function definitions in isolated fixture, then reapply.
+          python - <<'PY'
+          from pathlib import Path
+          source=Path('tests/release-backup-auth-fixture.sql').read_text()
+          names=['create_test_data_backup','create_test_extended_backup']
+          out=[]
+          for n in names:
+              start=source.index('CREATE OR REPLACE FUNCTION public.'+n+'(')
+              end=source.index('$function$;',start)+len('$function$;')
+              out.append(source[start:end])
+          Path('/tmp/backup-recovery.sql').write_text('BEGIN;\n'+'\n'.join(out)+'\nCOMMIT;\n')
+          PY
+          psql -X -v ON_ERROR_STOP=1 -f /tmp/backup-recovery.sql
+          test "$(psql -X -At -c "select count(*) from (values ('public.create_test_data_backup(text)','d7d2e4eabb6bd4c995f69e6c95640578'),('public.create_test_extended_backup(text)','5168fee4d48d3971ff794bf6fe5be071')) p(sig,h) where md5(pg_get_functiondef(to_regprocedure(sig)))=h")" = 2
+          PGOPTIONS='-c pawapp.release_stage=backup-auth-v1' psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-candidate/02c-backup-auth.sql
+          echo 'PASS exact backup authorization recovery and reapplication'
+
   crm-overlay:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
     runs-on: ubuntu-24.04
@@ -153,41 +170,34 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  assemble-ui:
-    needs: [public-contract, crm-overlay]
+  final-ui-browser:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/release-preparation-20261224'
-    permissions:
-      contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          path: review
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: release/concierge-ui-20261224
-          path: baseline
-      - name: Materialize only ten reviewed files on isolated branch
-        shell: bash
-        run: |
-          test "$(git -C baseline rev-parse HEAD)" = 'bf1663ad3a90c792affc3b5e59c3b6543ea9c7b0'
-          test "$(git -C baseline rev-parse HEAD:live)" = 'c97a517501f8ce5d86ad92c2a19c2c34d6a729c7'
-          node <<'NODE'
-          const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict');
-          const expected=['auth.js','finance-entry.js','finance-ui.js','forms-share-live.js','paw-assistant.js','index.html','qa-role-workspace.js','website-booking-ui.js','website-editor-live.js','website-requests-core.js'];
-          const files=require('./review/release-notes/prelive-candidate/crm-live-assembly.cjs').build();
-          assert.deepEqual(Object.keys(files).sort(),expected.sort());
-          for(const [name,source] of Object.entries(files)){fs.writeFileSync('baseline/live/'+name,source);console.log(name,crypto.createHash('sha256').update(source).digest('hex'));}
-          NODE
-          cd baseline
-          for f in live/auth.js live/finance-entry.js live/finance-ui.js live/forms-share-live.js live/paw-assistant.js live/qa-role-workspace.js live/website-booking-ui.js live/website-editor-live.js live/website-requests-core.js; do node --check "$f"; done
-          git add live/auth.js live/finance-entry.js live/finance-ui.js live/forms-share-live.js live/paw-assistant.js live/index.html live/qa-role-workspace.js live/website-booking-ui.js live/website-editor-live.js live/website-requests-core.js
-          test "$(git diff --cached --name-only | wc -l)" = 10
-          git diff --cached --check
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Assemble approved Concierge LIVE UI on isolated release branch'
-          git push origin HEAD:refs/heads/release/concierge-ui-20261224
-          git rev-parse HEAD
+          ref: 5b02e8846e88d67171ce6472e6a01ebeb6e56ea1
+          path: release-ui
+          persist-credentials: false
+      - run: |
+          test "$(git -C release-ui rev-parse HEAD)" = '5b02e8846e88d67171ce6472e6a01ebeb6e56ea1'
+          pip install playwright==1.51.0
+          python -m playwright install chromium --with-deps
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('tests/website-content-permissions-browser.py')
+          s=p.read_text().replace("/'website-editor-test.js'","/'release-ui/live/website-editor-live.js'").replace('https://fixture.invalid/','https://fixture.invalid/live/').replace('fccvnotgsmxirhztveai','faireklbtnbcvvgiyyxd').replace('paw_test_editor','paw_live_editor')
+          Path('tests/release-final-ui-browser.py').write_text(s)
+          p=Path('tests/forms-share-browser.py')
+          s=p.read_text().replace('ROOT_URL="https://bibiabdulkareem.github.io/pawapp-concierge-crm-test/"','ROOT_URL="https://bibiabdulkareem.github.io/pawapp-concierge-crm-test/live/"').replace('PET_URL=ROOT_URL+"pet-information-test/"','PET_URL="https://conciergebooking.pawapp.net/pet-information/"').replace('fccvnotgsmxirhztveai','faireklbtnbcvvgiyyxd').replace('forms-share-test.js','forms-share-live.js').replace('(ROOT/"forms-share-live.js")','(ROOT/"release-ui/live/forms-share-live.js")')
+          # Only validate sharing UI; never navigate to or submit a production form.
+          s=s[:s.index('    page.goto(PET_URL)')]+'    assert not failures, failures\n    b.close()\nprint("PASS actual LIVE forms UI, copy and draft links, no real network")\n'
+          Path('tests/release-final-forms-browser.py').write_text(s)
+          PY
+          python tests/release-final-ui-browser.py
+          python tests/release-final-forms-browser.py

@@ -16,3 +16,4 @@ jobs:
       - run: node --check live/app.js && node --check live/finance-ui.js
       - run: node tests/website-followup-speed-regression.cjs baseline
       - run: node tests/website-followup-speed-regression.cjs
+      - run: python tests/website-followup-browser.py

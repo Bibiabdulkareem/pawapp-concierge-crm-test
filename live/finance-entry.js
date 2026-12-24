@@ -26,8 +26,8 @@
     if(!window.PAWAPP_AUTH?.client)throw new Error('سجلي الدخول أولًا.');
     await script('finance-core.js?v=3.24-'+Date.now());
     await script('accountant-format-hotfix.js?v=20261104-1');
-    await script('website-requests-core.js?v=20261224-preview');
-    await script('website-booking-ui.js?v=20261224-preview');
+    await script('website-requests-core.js?v=20261224-request-details');
+    await script('website-booking-ui.js?v=20261224-request-details');
     await script('finance-ui.js?v=3.24-'+Date.now());
     try{await script('pet-id-accounting-core.js?v=20261224-live');await script('pet-id-accounting-ui.js?v=20261224-real-source2');}catch(e){console.warn('Optional Pet ID report unavailable',e);}
     try{await script('paw-assistant.js?v=20261224-release');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}

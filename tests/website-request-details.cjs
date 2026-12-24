@@ -24,3 +24,7 @@ s=W.attachmentMarkup([{case_id:103,mime_type:'image/jpeg',file_name:'medicine.jp
 assert.equal((s.match(/<img /g)||[]).length,1);assert.match(s,/medicine.jpg/);assert(!s.includes('javascript:'));assert(!s.includes('untrusted.example'));assert.match(s,/no-referrer/);
 assert.match(W.attachmentMarkup([],103,t,html),/No attachments/);
 console.log('PASS website original details, Kuwait time, safe private attachments and UI wiring');
+
+const entry=fs.readFileSync('live/finance-entry.js','utf8');
+assert.match(entry,/website-requests-core\.js\?v=20261224-request-details/);
+assert.match(entry,/website-booking-ui\.js\?v=20261224-request-details/);

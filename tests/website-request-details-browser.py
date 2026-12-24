@@ -1,5 +1,6 @@
 from pathlib import Path
-import tempfile, subprocess, shutil, json, html
+import shutil, json
+from playwright.sync_api import sync_playwright
 browser=next((shutil.which(x) for x in ('google-chrome','google-chrome-stable','chromium','chromium-browser') if shutil.which(x)),None)
 assert browser,'No installed browser'
 def part(s,a,b):
@@ -47,19 +48,26 @@ check=r"""
  assert(boarding.preferred_date==='2027-01-12'&&boarding.notes.includes('2027-01-15'),'original request changed');
  role='accountant';assert(renderWebsiteQueue().length===0&&el('followupWebsiteSection').hidden,'unauthorized queue not hidden');
  compact.open(102);await wait();assert(!el('pawCompactWebsite')&&reads.join(',')==='102,101','unauthorized modal/attachment');
- parent.postMessage('PASS','*');
-}catch(e){parent.postMessage('FAIL '+e.message,'*')}})();
+ document.getElementById('result').textContent='PASS';
+}catch(e){document.getElementById('result').textContent='FAIL '+e.message}})();
 """
-with tempfile.TemporaryDirectory() as tmp:
- root=Path(tmp)
- for lang in ['ar','en']:
-  for width,height in [(390,844),(768,1024),(1440,900)]:
-   inner='<meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';script-src \'unsafe-inline\';style-src \'unsafe-inline\';img-src data:;connect-src \'none\';form-action \'none\'"><style>*{box-sizing:border-box}body{margin:12px;font:16px system-ui}.card{border:1px solid #ddd;padding:10px;max-width:100%;margin:8px 0}.modalBg{position:fixed;inset:0;display:grid;place-items:center;padding:8px}.modal{background:white;padding:12px;border:1px solid #ddd}.hint{color:#566}.btn{padding:8px}.modalHead{display:flex;justify-content:space-between;align-items:center}</style><main><section id="followupWebsiteSection"><span id="fuWebsite"></span><div id="followupWebsiteList"></div></section></main><script>'+core+'\n'+booking+'\n'+fixture.replace('LANG',json.dumps(lang)).replace('WIDTH',str(width))+'\n'+queue+'\n'+check+'</script>'
-   page=root/'test.html'
-   page.write_text('<meta charset="utf-8"><style>body{margin:0}iframe{border:0}</style><pre id="result">PENDING</pre><script>addEventListener("message",e=>{document.getElementById("result").textContent=e.data})</script><iframe sandbox="allow-scripts" width="'+str(width)+'" height="'+str(height)+'" srcdoc="'+html.escape(inner,quote=True)+'"></iframe>')
-   with tempfile.TemporaryDirectory() as profile:
-    r=subprocess.run([browser,'--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-extensions','--user-data-dir='+profile,'--window-size=1600,1200','--virtual-time-budget=1800','--dump-dom',page.as_uri()],capture_output=True,text=True,timeout=25)
-    assert r.returncode==0,r.stderr[-500:]
-    result=r.stdout.split('<pre id="result">',1)[-1].split('</pre>',1)[0]
-    assert result=='PASS',(lang,width,result)
-    print('PASS browser follow-up/modal fixture',lang,width,height,flush=True)
+with sync_playwright() as p:
+ engine=p.chromium.launch(executable_path=browser,headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking'])
+ try:
+  for lang in ['ar','en']:
+   for width,height in [(390,844),(768,1024),(1440,900)]:
+    context=engine.new_context(viewport={'width':width,'height':height},locale='ar-KW' if lang=='ar' else 'en-GB',timezone_id='Asia/Kuwait',service_workers='block')
+    context.route('**/*',lambda route:route.abort())
+    try:
+     page=context.new_page()
+     errors=[]
+     page.on('pageerror',lambda error:errors.append(str(error)))
+     inner='<meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src \'none\';script-src \'unsafe-inline\';style-src \'unsafe-inline\';img-src data:;connect-src \'none\';form-action \'none\'"><style>*{box-sizing:border-box}body{margin:12px;font:16px system-ui}.card{border:1px solid #ddd;padding:10px;max-width:100%;margin:8px 0}.modalBg{position:fixed;inset:0;display:grid;place-items:center;padding:8px}.modal{background:white;padding:12px;border:1px solid #ddd}.hint{color:#566}.btn{padding:8px}.modalHead{display:flex;justify-content:space-between;align-items:center}</style><main><section id="followupWebsiteSection"><span id="fuWebsite"></span><div id="followupWebsiteList"></div></section></main><pre id="result">PENDING</pre><script>'+core+'\n'+booking+'\n'+fixture.replace('LANG',json.dumps(lang)).replace('WIDTH',str(width))+'\n'+queue+'\n'+check+'</script>'
+     page.set_content(inner,wait_until='load')
+     page.wait_for_function("document.getElementById('result').textContent !== 'PENDING'",timeout=10000)
+     result=page.locator('#result').text_content()
+     assert result=='PASS',(lang,width,result,errors)
+     assert not errors,(lang,width,errors)
+     print('PASS browser follow-up/modal fixture',lang,width,height,flush=True)
+    finally: context.close()
+ finally: engine.close()

@@ -1,0 +1,16 @@
+name: Website request details offline QA
+on:
+  push:
+    branches: ["test/crm-website-request-details-20261224"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check live/website-requests-core.js && node --check live/website-booking-ui.js && node --check live/finance-ui.js && node --check live/app.js
+      - run: node tests/website-request-details.cjs

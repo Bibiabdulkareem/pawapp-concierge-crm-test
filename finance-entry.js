@@ -43,7 +43,7 @@
     await window.PawFinanceInstall();
     try{
       await script('pet-id-accounting-core.js?v=20261223-1');
-      await script('pet-id-accounting-ui.js?v=20261223-1');
+      await script('pet-id-accounting-ui.js?v=20261224-contract1');
       window.PawPetIdReport.mount();
     }catch(e){console.warn('Optional TEST Pet ID report unavailable',e);}
     try{await script('forms-share-test.js?v=20261222-1');window.PawFormsShare?.install();}catch(e){console.warn('TEST forms sharing unavailable',e);}

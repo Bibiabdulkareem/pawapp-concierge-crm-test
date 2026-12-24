@@ -26,7 +26,24 @@ function render(){
  const style=node('style');style.textContent='#pawPetIdAccounting{margin:14px 0;min-width:0;padding:18px;overflow:hidden}#pawPetIdAccounting[hidden]{display:none!important}#pawPetIdAccounting .pid-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}#pawPetIdAccounting h2{margin:0 0 5px;color:var(--navy,#073d7e)}#pawPetIdAccounting p{margin:6px 0;line-height:1.65}#pawPetIdAccounting .pid-controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:14px 0}#pawPetIdAccounting .pid-field{display:grid;gap:5px;flex:1 1 130px;min-width:0}#pawPetIdAccounting select,#pawPetIdAccounting input{width:100%;min-width:0;box-sizing:border-box;min-height:42px;padding:8px;border:1px solid #c6d6e7;border-radius:9px;background:white;color:#173a60}#pawPetIdAccounting button{min-height:42px;white-space:normal}#pawPetIdAccounting .pid-state{padding:10px 12px;border-inline-start:3px solid #bc7d22;background:#fff8e9;border-radius:8px;font-size:.9rem}#pawPetIdAccounting .pid-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px;margin:14px 0}#pawPetIdAccounting .pid-kpi{border:1px solid #dbe6ef;border-radius:12px;padding:12px;min-width:0}#pawPetIdAccounting .pid-kpi strong{display:block;font-size:1.3rem;color:#073d7e;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}#pawPetIdAccounting .pid-kpi small{color:#4c6176;font-size:.8rem}#pawPetIdAccounting .pid-scroll{overflow-x:auto;max-width:100%;margin:10px 0}#pawPetIdAccounting table{width:100%;border-collapse:collapse;min-width:680px;text-align:start}#pawPetIdAccounting th,#pawPetIdAccounting td{padding:10px 8px;border-bottom:1px solid #dbe6ef;text-align:start;white-space:nowrap;font-size:.83rem}#pawPetIdAccounting th{background:#eff5fa}#pawPetIdAccounting .pid-help{font-size:.8rem;color:#4c6176}';
  root.append(style);
  const header=node('div',undefined,'pid-head'),heading=node('div');heading.append(node('h2',T('تقرير اشتراكات Pet ID','Pet ID subscription report')),node('p',T('كشف الدافعين ومواعيد الاشتراكات — TEST','Payers and subscription dates — TEST'),'pid-help'));header.append(heading);
- const demo=attr(node('button',state.demo?T('إغلاق المثال التجريبي','Close sample'):T('معاينة مثال تجريبي','Preview sample'),'btn soft'),'data-pid-demo');demo.type='button';demo.onclick=()=>{if(!allowed())return render();state.demo=!state.demo;if(state.demo){state.month='2026-12';state.year='2026';state.mode='month'}render()};header.append(demo);root.append(header);
+ const demo=attr(node('button',state.demo?T('إغلاق المثال التجريبي','Close sample'):T('معاينة مثال تجريبي','Preview sample'),'btn soft'),'data-pid-demo');demo.type='button';demo.onclick=()=>{if(!allowed())return render();state.demo=!state.demo;if(state.demo){state.month='2026-12';state.year='2026';state.mode='month'}render()};header.append(demo);
+ if(window.PAWAPP_AUTH?.session&&window.PAWAPP_AUTH?.client?.functions){
+  const probe=attr(node('button',T('فحص ربط التقرير','Verify report connection'),'btn primary'),'data-pid-probe');probe.type='button';
+  const message=attr(node('p','','pid-help'),'data-pid-probe-status');message.setAttribute('role','status');
+  probe.onclick=async()=>{
+   if(!allowed())return render();
+   const a=window.PAWAPP_AUTH,actor=a.user.id;probe.disabled=true;message.textContent=T('جاري فحص مصادر التقرير الثلاثة…','Checking three report sources…');
+   try{
+    const {data,error}=await a.client.functions.invoke('concierge-pet-id-reports-test',{body:{action:'schema'}});
+    if(!allowed()||window.PAWAPP_AUTH?.user?.id!==actor)return;
+    if(error||data?.environment!=='test')throw Error('unavailable');
+    const count=['summary','transactions','subscriptions'].filter(k=>data.reports?.[k]?.ok===true).length;
+    message.textContent=count===3?T('نجح اتصال المسارات الثلاثة. جارٍ التحقق من بنية البيانات قبل اعتماد الأرقام.','All three sources connected. Data fields must be verified before financial totals are enabled.'):T('المسارات المستجيبة: ','Responding sources: ')+count+'/3';
+   }catch{message.textContent=T('تعذر فحص الاتصال. لم تتغير بيانات التقرير.','Connection check unavailable. Report data is unchanged.')}
+   finally{probe.disabled=false;}
+  };header.append(probe,message);
+ }
+ root.append(header);
  const controls=node('form',undefined,'pid-controls');
  function field(label,input){const wrap=node('label',undefined,'pid-field');wrap.append(node('span',label),input);controls.append(wrap);}
  const mode=attr(node('select'),'data-pid-mode');for(const [v,l] of [['month',T('شهري','Monthly')],['year',T('سنوي','Yearly')]]){const o=node('option',l);o.value=v;mode.append(o)}mode.value=state.mode;field(T('نوع التقرير','Report period'),mode);

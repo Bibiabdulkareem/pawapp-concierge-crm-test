@@ -16,3 +16,4 @@ jobs:
       - run: node --check pet-id-accounting-core.js
       - run: node tests/pet-id-accounting-core.cjs
       - run: node tests/pet-id-accounting-wiring.cjs
+      - run: node --check release-notes/pet-id-report-contract-probe/index.js && node tests/pet-id-report-contract-probe.cjs

@@ -1,0 +1,20 @@
+name: Pet ID subscription-only regression
+on:
+  push:
+    branches: ["test/pet-id-subscription-fix-20261224"]
+permissions:
+  contents: read
+jobs:
+  regress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce failure against existing release
+        run: |
+          if node release-notes/pet-id-subscription-fix/test.cjs release-notes/pet-id-reconciled/index.js > baseline.txt 2>&1; then cat baseline.txt; exit 1; fi
+          cat baseline.txt
+          grep -q "nullable_subscription must not discard subscription history" baseline.txt
+      - run: node --check release-notes/pet-id-subscription-fix/index.js && node release-notes/pet-id-subscription-fix/test.cjs

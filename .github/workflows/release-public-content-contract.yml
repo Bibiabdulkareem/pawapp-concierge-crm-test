@@ -33,9 +33,31 @@ jobs:
           test "$PGHOST" = "127.0.0.1"
           test "$PGDATABASE" = "paw_release_fixture"
           psql -X -v ON_ERROR_STOP=1 -f tests/release-preflight-fixture.sql
-          if test -f release-notes/prelive-draft/public-content-fixture.sql; then
-            psql -X -v ON_ERROR_STOP=1 -f release-notes/prelive-draft/public-content-fixture.sql
+          # Rehearse the actual candidate file in ephemeral PostgreSQL, never a hosted database.
+          migration=release-notes/prelive-candidate/01-public-content.sql
+          rollback=release-notes/prelive-candidate/01-empty-rollback.sql
+          if psql -X -v ON_ERROR_STOP=1 -f "$migration" > /tmp/release-guard.log 2>&1; then
+            echo 'Unguarded migration unexpectedly succeeded'; exit 1
           fi
+          grep -F 'Explicit release stage required' /tmp/release-guard.log
+          test "$(psql -X -At -c "select to_regnamespace('paw_web') is null")" = t
+          PGOPTIONS='-c pawapp.release_stage=website-public-content-v1' psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          if PGOPTIONS='-c pawapp.release_stage=website-public-content-v1' psql -X -v ON_ERROR_STOP=1 -f "$migration" > /tmp/release-collision.log 2>&1; then
+            echo 'Duplicate installation unexpectedly succeeded'; exit 1
+          fi
+          grep -F 'Existing website objects' /tmp/release-collision.log
+          psql -X -v ON_ERROR_STOP=1 -c "insert into paw_web.items(id,kind,draft) values ('fixture-rollback-protection','settings','{}')"
+          if PGOPTIONS='-c pawapp.release_stage=website-public-content-empty-rollback-v1' psql -X -v ON_ERROR_STOP=1 -f "$rollback" > /tmp/release-rollback.log 2>&1; then
+            echo 'Nonempty rollback unexpectedly succeeded'; exit 1
+          fi
+          grep -F 'Nonempty website data' /tmp/release-rollback.log
+          test "$(psql -X -At -c "select count(*) from paw_web.items where id='fixture-rollback-protection'")" = 1
+          psql -X -v ON_ERROR_STOP=1 -c "delete from paw_web.items where id='fixture-rollback-protection'"
+          PGOPTIONS='-c pawapp.release_stage=website-public-content-empty-rollback-v1' psql -X -v ON_ERROR_STOP=1 -f "$rollback"
+          test "$(psql -X -At -c "select to_regnamespace('paw_web') is null")" = t
+          test "$(psql -X -At -c "select fixture_protected from public.test_cases where id=900001")" = untouched
+          PGOPTIONS='-c pawapp.release_stage=website-public-content-v1' psql -X -v ON_ERROR_STOP=1 -f "$migration"
+          echo 'PASS actual migration guarded apply, collision denial, nonempty rollback denial, empty rollback and reinstall'
           psql -X -v ON_ERROR_STOP=1 -f tests/release-public-content-contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/release-role-auth-fixture.sql
           if test -f release-notes/prelive-draft/qa-role-auth-fixture.sql; then

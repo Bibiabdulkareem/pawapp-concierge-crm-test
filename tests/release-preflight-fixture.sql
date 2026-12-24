@@ -6,3 +6,5 @@ CREATE ROLE service_role NOLOGIN;
 CREATE TABLE public.test_cases (id bigint PRIMARY KEY, fixture_protected text NOT NULL);
 INSERT INTO public.test_cases VALUES (900001,'untouched');
 REVOKE ALL ON public.test_cases FROM PUBLIC,anon,authenticated,service_role;
+
+ALTER TABLE public.test_cases ENABLE ROW LEVEL SECURITY;

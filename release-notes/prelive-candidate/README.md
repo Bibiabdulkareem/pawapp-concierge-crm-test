@@ -1,0 +1,6 @@
+# Candidate 01 — public website content
+Status: candidate, not deployed. Built from pinned reviewed fixture 8e00f9702a8a4aa663dd733e99c0746815dee391.
+Read-only LIVE preflight 2026-12-24: PostgreSQL 17.11, private schema and three new public RPC names free; case table bigint primary key and RLS verified; API roles present.
+Additive only: empty private tables with RLS and explicit grants for the three public projections. No imported TEST rows. Existing CRM tables, functions, roles and data unchanged except a new foreign-key dependency. No production credentials. Manual application only after exact project verification, recovery evidence and release approval; operator session flag is not an authorization mechanism.
+The rollback is only for an empty initial installation before other dependent modules or content exist. It rejects nonempty content and never uses CASCADE. Once populated, preserve all records and use separately reviewed forward-fix or disable public traffic.
+The CI runs the identical candidate SQL on a temporary PostgreSQL 17 service and verifies guarded apply, collision denial, nonempty rollback denial, empty rollback, reinstall and prior public contracts. It does not test real Supabase authentication, deployment, backup restoration, or actual website publication. Pet ID historical API remains deferred; later candidate stages remain incomplete.

@@ -14,6 +14,37 @@ const maySettle=()=>['admin','operations','accountant'].includes(window.PAWAPP_A
 const NO_EXTERNAL_REFERENCE='بدون مرجع خارجي - تسوية مؤكدة داخل النظام';
 const mayActOnLine=l=>mayWrite()||(maySettle()&&['provider_paid','commission_received'].includes(l?.action));
 let snapshot=null,model=null,loading=null,selectedProvider=null,activeAction=null,saving=false,editorRevision=null;
+function liveWebsiteSession(){const a=window.PAWAPP_AUTH;return a?.client?.supabaseUrl==='https://faireklbtnbcvvgiyyxd.supabase.co'&&!!a.session&&!!a.user?.id&&location.pathname.split('/').includes('live');}
+function websiteLiveRpc(name,args={}){if(!liveWebsiteSession()||!mayWrite()||!['paw_live_website_case_ids','paw_live_save_website_bundle'].includes(name))throw Error('Website permission required');return window.PAWAPP_AUTH.client.rpc(name,args);}
+const W=window.PawWebsiteRequests;
+let compactWebsite=null,forceFullWebsite=false;
+let websiteIds=null,websiteSourceError=false;
+async function loadWebsiteSources(){
+ if(!mayWrite()||!liveWebsiteSession()||!W){websiteIds=null;return;}
+ try{
+  const q=await websiteLiveRpc('paw_live_website_case_ids');
+  if(q.error||!Array.isArray(q.data)||!q.data.every(v=>/^\d+$/.test(String(v))))throw Error('Website source lookup failed');
+  websiteIds=new Set(q.data.map(String));websiteSourceError=false;
+ }catch(e){websiteIds=null;websiteSourceError=true;console.warn('Website request sources unavailable');}
+}
+const websiteCase=c=>!!W&&W.isWebsite(c,websiteIds);
+const websiteSource=c=>websiteCase(c)?t('الموقع الإلكتروني','Website'):(typeof sourceLabel==='function'?sourceLabel(c.source):c.source||'');
+function websiteOutstanding(c){return websiteCase(c)&&window.PawWebsiteBookingUI?.outstanding?window.PawWebsiteBookingUI.outstanding(c,linesFor(c.id)):[];}
+function webOutstandingLabels(issues){return issues.map(k=>({details:t('بيانات الحجز ناقصة','Booking details missing'),unpriced:t('السعر غير محدد','Price missing'),payment:t('متبقي على العميل','Client payment outstanding'),settlement:t('التسوية معلقة','Settlement pending'),review:t('الحسابات تحتاج مراجعة','Accounts need review')})[k]).filter(Boolean).join(' · ');}
+function renderWebsiteQueue(){
+ const host=el('followupWebsiteList'),section=el('followupWebsiteSection');
+ if(!host||!section)return [];
+ section.hidden=!mayWrite();
+ if(!mayWrite())return [];
+ const initial=W?.queue(snapshot?.cases,websiteIds)||[];const rows=[...new Map([...initial,...(snapshot?.cases||[]).filter(c=>websiteOutstanding(c).length>0)].map(c=>[String(c.id),c])).values()];
+ set('fuWebsite',websiteIds===null?'—':rows.length);
+ if(websiteIds===null){host.innerHTML='<p class="hint">'+html(t('تعذر تحديد طلبات الموقع. حدّثي الصفحة.','Website requests unavailable. Refresh to retry.'))+'</p>';return [];}
+ const label=c=>c.workflow_status==='new_request'?t('يحتاج تواصل','Contact needed'):c.appointment_at?webOutstandingLabels(websiteOutstanding(c))||t('موعد يحتاج متابعة','Appointment follow-up'):t('بانتظار استكمال وتأكيد الموعد','Awaiting completion and confirmation');
+ host.innerHTML=rows.length?rows.map(c=>'<article class="card provider" style="min-width:0;overflow-wrap:anywhere"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">'+html(c.client_name||t('عميل','Customer'))+'</h3><span class="status partial">'+html(label(c))+'</span></div><div class="hint">WEB-'+html(c.id)+' · '+html(c.requested_service||c.service_name||'—')+'</div><div class="hint">'+html(c.client_phone||'—')+' · '+html(db.staff.find(e=>String(e.id)===String(c.employee_id))?.name||t('غير معيّنة','Unassigned'))+'</div><button type="button" class="btn primary" data-web-request="'+html(c.id)+'" style="margin-top:10px;width:100%">'+html(t('استكمال الطلب','Complete request'))+'</button><button type="button" class="btn soft" data-web-schedule="'+html(c.id)+'" style="margin-top:8px;width:100%">'+html(t('تأكيد الموعد والتقويم','Confirm appointment'))+'</button></article>').join(''):'<p class="hint">'+html(t('لا توجد طلبات موقع تحتاج استكمالاً حالياً.','No website requests awaiting action.'))+'</p>';
+ host.querySelectorAll('[data-web-request]').forEach(b=>b.onclick=()=>{if(mayWrite()&&rows.some(c=>String(c.id)===b.dataset.webRequest))window.openCaseDetails(Number(b.dataset.webRequest));});
+ host.querySelectorAll('[data-web-schedule]').forEach(b=>b.onclick=()=>openWebsiteAppointment(b.dataset.webSchedule));
+ return rows;
+}
 let periodSettlements=[];
 let recordedPayments=null;
 async function loadRecordedPayments(){
@@ -129,7 +160,7 @@ async function refresh(){
   const next=await rpc('test_finance_snapshot');
   const projected=F.project(next);
   await Promise.all([loadSeptemberReviews(),loadPeriodSettlements(),loadRecordedPayments(),loadMonthlyTargets(),epLoadTargets()]);
-  snapshot=next;model=projected;render();
+  snapshot=next;model=projected;await loadWebsiteSources();render();
   lastRefreshAt=Date.now();
   return next;
  })();
@@ -570,7 +601,7 @@ function renderHomeEmployeeOverview(){
 // The archived intake queue is deliberately separate from actionable work.
 function homeFollowupCounts(read){
  const count=id=>{const raw=String(read(id)??'').trim();return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;};
- return {finance:count('fuFinance'),appointments:count('fuAppointments'),missing:count('fuMissing'),intake:count('fuIntake'),urgent:count('kNeedsFollowup')};
+ return {website:count('fuWebsite'),finance:count('fuFinance'),appointments:count('fuAppointments'),missing:count('fuMissing'),intake:count('fuIntake'),urgent:count('kNeedsFollowup')};
 }
 function renderFollowupSummary(){
  const host=el('followups');if(!host||!snapshot||!model)return;
@@ -581,8 +612,8 @@ function renderFollowupSummary(){
  if(!card){card=document.createElement('section');card.id='pawFollowupSummary';card.className='card';card.style.cssText='margin:0 0 16px;min-width:0;padding:clamp(12px,2vw,20px)';const title=host.querySelector('.title');if(title)title.after(card);else host.prepend(card);}
  const counts=homeFollowupCounts(id=>el(id)?.textContent),today=localDate();
  const item=(key,a,b,n,color)=>'<button type="button" data-pau="'+key+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:start;padding:12px;min-width:0;border:1px solid #e0e7f0;border-radius:12px;background:'+color+';color:#17345e;cursor:pointer"><span class="hint">'+html(t(a,b))+'</span><b style="font-size:23px">'+(n??'—')+'</b><small>'+html(t('عرض التفاصيل','View details'))+'</small></button>';
- card.innerHTML='<style>#followups [data-paw-summary-duplicate="true"]{display:none!important}</style><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء الآن','Needs attention now'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><p class="hint" style="margin:6px 0">'+html(t('إجمالي العمليات التي تحتاج متابعة: ','Distinct cases requiring follow-up: '))+'<b>'+(counts.urgent??'—')+'</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+item('finance','الإجراءات المالية المطلوبة','Financial actions required',counts.finance,counts.finance?'#fff0ee':'#f3f6fa')+item('appointments','مواعيد تحتاج متابعة','Appointments requiring follow-up',counts.appointments,'#eff6ff')+item('missing','بيانات مهمة ناقصة','Missing essential information',counts.missing,counts.missing?'#fff2de':'#f3f6fa')+'</div><button type="button" data-pau="intake" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:9px 12px;border:1px solid #e0e7f0;background:#f8fafc;border-radius:10px;color:#526785;cursor:pointer"><span>'+html(t('استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة','Pet information — saved review list'))+'<small style="display:block">'+html(t('ليست من مهام المتابعة العاجلة','Excluded from urgent follow-up tasks'))+'</small></span><b>'+(counts.intake??'—')+'</b></button><p class="hint" style="margin:8px 0 0">'+html(t('قد تظهر العملية في أكثر من فئة؛ الإجمالي يحسب العمليات المختلفة.','A case can appear in more than one category; the total counts distinct cases.'))+'</p>';
- const destinations={finance:'followupFinanceList',appointments:'followupAppointmentList',missing:'followupMissingList',intake:'followupIntakeDetails'};
+ card.innerHTML='<style>#followups [data-paw-summary-duplicate="true"]{display:none!important}</style><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">'+html(t('يحتاج إجراء الآن','Needs attention now'))+'</h2><span class="hint">'+html(calDate(today))+'</span></div><p class="hint" style="margin:6px 0">'+html(t('إجمالي العمليات التي تحتاج متابعة: ','Distinct cases requiring follow-up: '))+'<b>'+(counts.urgent??'—')+'</b></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px">'+ (mayWrite()?item('website','طلبات الموقع الإلكتروني','Website requests',counts.website,'#fff5d6'):'')+item('finance','الإجراءات المالية المطلوبة','Financial actions required',counts.finance,counts.finance?'#fff0ee':'#f3f6fa')+item('appointments','مواعيد تحتاج متابعة','Appointments requiring follow-up',counts.appointments,'#eff6ff')+item('missing','بيانات مهمة ناقصة','Missing essential information',counts.missing,counts.missing?'#fff2de':'#f3f6fa')+'</div><button type="button" data-pau="intake" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:9px 12px;border:1px solid #e0e7f0;background:#f8fafc;border-radius:10px;color:#526785;cursor:pointer"><span>'+html(t('استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة','Pet information — saved review list'))+'<small style="display:block">'+html(t('ليست من مهام المتابعة العاجلة','Excluded from urgent follow-up tasks'))+'</small></span><b>'+(counts.intake??'—')+'</b></button><p class="hint" style="margin:8px 0 0">'+html(t('قد تظهر العملية في أكثر من فئة؛ الإجمالي يحسب العمليات المختلفة.','A case can appear in more than one category; the total counts distinct cases.'))+'</p>';
+ const destinations={website:'followupWebsiteSection',finance:'followupFinanceList',appointments:'followupAppointmentList',missing:'followupMissingList',intake:'followupIntakeDetails'};
  oldStats?.setAttribute('data-paw-summary-duplicate','true');
  card.querySelectorAll('[data-pau]').forEach(b=>{b.setAttribute('aria-controls',destinations[b.dataset.pau]);b.onclick=()=>{const key=b.dataset.pau;const node=el(destinations[key]);if(!node)return;if(key==='intake')node.open=true;node.style.scrollMarginTop='120px';node.scrollIntoView({block:'start',behavior:'auto'});};});
 }
@@ -818,7 +849,7 @@ window.pawOpenArchivedForm=function(id){
  else window.openCaseDetails(id);
 };
 function renderIncompleteFormArchive(){
- formArchiveRows=(snapshot?.cases||[]).map(c=>({c,issues:incompleteFormIssues(c)}))
+ formArchiveRows=(snapshot?.cases||[]).filter(c=>!websiteCase(c)).map(c=>({c,issues:incompleteFormIssues(c)}))
    .filter(x=>x.issues.length>0)
    .sort((a,b)=>Number(b.c.id)-Number(a.c.id));
  set('fuIntake',formArchiveRows.length);
@@ -854,6 +885,7 @@ function renderFollowups(){
    Number(c.total_amount||0)>0 || c.client_paid===true);
  if(legacyFollowups)legacyFollowups();
  renderIncompleteFormArchive();
+ const websiteRows=renderWebsiteQueue();
  renderSeptemberReviews();
 
  const financialReviewIssues=new Set([
@@ -903,7 +935,8 @@ function renderFollowups(){
  const importantIds=new Set([...importantBookings.map(c=>String(c.id)),...lines.map(l=>l.caseId)]);
  set('fuFinance',importantIds.size);
  // Badge counts only work requiring immediate attention; form-only intake is separate.
- const pending=new Set(importantIds);
+ const pending=W?W.pendingIds([...importantIds],websiteRows):new Set(importantIds);
+ if(mayWrite()&&W?.appointmentAttention)for(const row of W.appointmentAttention(snapshot?.cases,localDate()))pending.add(row.caseId);
  for(const id of ['followupAppointmentList','followupMissingList']){
    el(id)?.querySelectorAll('[onclick]').forEach(b=>{
      const m=b.getAttribute('onclick')?.match(/\('([^']+)'/);
@@ -921,10 +954,8 @@ function renderCases(){
  const q=v('caseSearch').toLowerCase(),pf=v('caseProviderFilter')||'all',sf=v('caseStatusFilter')||'all',origin=v('caseSourceFilter')||'all';
  const rows=snapshot.cases.slice().reverse().filter(c=>{
   const ls=linesFor(c.id),s=F.summarize(ls);
-  if(origin==='booking'&&!['booking_form','booking_form_test'].includes(c.source))return false;
-  if(origin==='pet_information_form'&&c.source!=='pet_information_form')return false;
-  if(origin==='other'&&['booking_form','booking_form_test','pet_information_form'].includes(c.source))return false;
-  if(q&&![caseCode(c.id),c.client_name,c.client_phone,...ls.map(l=>providerName(l.providerId)),...ls.map(l=>l.service),c.pet_type,c.breed,c.requested_service,c.service_name,typeof sourceLabel==='function'?sourceLabel(c.source):c.source,db.staff.find(e=>String(e.id)===String(c.employee_id))?.name].join(' ').toLowerCase().includes(q))return false;
+  if(mayWrite()&&websiteIds!==null&&W){if(!W.sourceMatches(c,origin,websiteIds))return false;}else{if(origin==='website')return false;if(origin==='booking'&&!['booking_form','booking_form_test'].includes(c.source))return false;if(origin==='pet_information_form'&&c.source!=='pet_information_form')return false;if(origin==='other'&&['booking_form','booking_form_test','pet_information_form'].includes(c.source))return false;}
+  if(q&&![caseCode(c.id),c.client_name,c.client_phone,...ls.map(l=>providerName(l.providerId)),...ls.map(l=>l.service),c.pet_type,c.breed,c.requested_service,c.service_name,websiteSource(c),db.staff.find(e=>String(e.id)===String(c.employee_id))?.name].join(' ').toLowerCase().includes(q))return false;
   if(pf!=='all'&&!ls.some(l=>l.providerId===pf))return false;
   if(sf==='client_paid'&&(s.unpaid>0n||s.unknownCount))return false;
   if(sf==='client_unpaid'&&s.unpaid===0n&&!s.unknownCount)return false;
@@ -937,10 +968,10 @@ function renderCases(){
   const ls=linesFor(c.id),s=F.summarize(ls),employee=db.staff.find(e=>String(e.id)===String(c.employee_id));
   const clientTasks=isArchivedHistoricalCaseForTable(c)?[]:ls.filter(l=>l.action==='client_paid'||l.unknown);
   const partnerTasks=isArchivedHistoricalCaseForTable(c)?[]:ls.filter(l=>l.action==='provider_paid'||l.action==='commission_received'||(!l.action&&l.issues.length));
-  const isUnpricedIntake=['booking_form','pet_information_form'].includes(c.source)&&Number(c.total_amount||0)<=0;
+  const isUnpricedIntake=(websiteCase(c)||['booking_form','pet_information_form'].includes(c.source))&&Number(c.total_amount||0)<=0;
   const paidText=s.unpaid>0n&&s.paid>0n&&!isUnpricedIntake?t('مدفوع جزئياً','Partially paid'):t(isUnpricedIntake?'السعر غير محدد':s.unknownCount?'نقل غير مؤكد':s.unpaid>0n?'غير مدفوع':'تم السداد');
   const button='<button class="btn soft" onclick="openCaseDetails(\''+c.id+'\')"><!--paw-i18n-->فتح العملية</button>';
-  return '<tr><td>'+caseCode(c.id)+'</td><td>'+html(c.client_name)+'</td><td>'+html(t(c.pet_type||'—'))+'</td><td>'+html(c.breed||'—')+'</td><td>'+yesNo(c.vaccinated)+'</td><td>'+yesNo(c.microchipped)+'</td><td>'+ls.map(l=>html(providerName(l.providerId))).join('<br>')+'</td><td>'+ls.map(l=>html(t(l.service))).join('<br>')+'</td>'+['total','paw','provider'].map(k=>'<td>'+cash(s[k])+'</td>').join('')+'<td><span class="status '+(isUnpricedIntake?'partial':s.unpaid>0n||s.unknownCount?'unpaid':'paid')+'">'+paidText+'</span></td><td>'+html(c.client_due_date||'—')+'</td><td>'+t('لنا: ','Due to us: ')+cash(s.ours)+'<br>'+t('علينا: ','Due from us: ')+''+cash(s.theirs)+(s.issueCount?'<br><span class="hint"><!--paw-i18n-->يحتاج مراجعة</span>':'')+'</td><td>'+html(employee?.name||'—')+'<br>'+html(t(typeof sourceLabel==='function'?sourceLabel(c.source):c.source||''))+'</td><td><span class="hint">'+html(window.PawI18n?.workflow(c.workflow_status)||c.workflow_status||'new_request')+'</span><br>'+button+'</td><td>'+clientTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td><td>'+partnerTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td></tr>';
+  return '<tr><td>'+caseCode(c.id)+'</td><td>'+html(c.client_name)+'</td><td>'+html(t(c.pet_type||'—'))+'</td><td>'+html(c.breed||'—')+'</td><td>'+yesNo(c.vaccinated)+'</td><td>'+yesNo(c.microchipped)+'</td><td>'+ls.map(l=>html(providerName(l.providerId))).join('<br>')+'</td><td>'+ls.map(l=>html(t(l.service))).join('<br>')+'</td>'+['total','paw','provider'].map(k=>'<td>'+cash(s[k])+'</td>').join('')+'<td><span class="status '+(isUnpricedIntake?'partial':s.unpaid>0n||s.unknownCount?'unpaid':'paid')+'">'+paidText+'</span></td><td>'+html(c.client_due_date||'—')+'</td><td>'+t('لنا: ','Due to us: ')+cash(s.ours)+'<br>'+t('علينا: ','Due from us: ')+''+cash(s.theirs)+(s.issueCount?'<br><span class="hint"><!--paw-i18n-->يحتاج مراجعة</span>':'')+'</td><td>'+html(employee?.name||'—')+'<br>'+html(websiteSource(c))+'</td><td><span class="hint">'+html(window.PawI18n?.workflow(c.workflow_status)||c.workflow_status||'new_request')+'</span><br>'+button+'</td><td>'+clientTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td><td>'+partnerTasks.map(l=>'<div class="hint">'+html(t(l.service))+'</div>'+actionButton(l)).join('')+'</td></tr>';
  }).join('')||'<tr><td colspan="18"><!--paw-i18n-->لا توجد عمليات</td></tr>';
 }
 
@@ -966,9 +997,9 @@ function calBuild(snap,fin,today){
   const done=calFinished.has(c.workflow_status);
   // A service date is not an appointment time; preserve that distinction.
   if(done){add(c,'completed',c.appointment_at||c.service_date,'complete:'+c.id);}
-  else if(c.appointment_at){add(c,'booking',c.appointment_at,'booking:'+c.id,{confirmed:c.workflow_status==='provider_confirmed'});}
+  else if(c.appointment_at){add(c,'booking',c.appointment_at,'booking:'+c.id,{confirmed:websiteCase(c)?W.confirmed(c):['provider_confirmed','doctor_confirmed'].includes(c.workflow_status)});}
   else if(c.preferred_date){add(c,'booking',c.preferred_date,'preferred:'+c.id,{preferred:true});}
-  else if(c.service_date){add(c,'booking',c.service_date,'service:'+c.id,{dateOnly:true});}
+  else if(c.service_date&&!websiteCase(c)){add(c,'booking',c.service_date,'service:'+c.id,{dateOnly:true});}
   if(c.transport_at&&c.transport_provider_id)add(c,'transport',c.transport_at,'transport:'+c.id,{providerId:String(c.transport_provider_id),direction:c.transport_direction||'',completed:done});
   if(!done&&c.appointment_reminder_at){const at=new Date(c.appointment_reminder_at),followed=c.appointment_followed_up_at?new Date(c.appointment_followed_up_at):null;if(!followed||at>followed)add(c,'followup',c.appointment_reminder_at,'reminder:'+c.id,{reminder:true});}
  }
@@ -976,7 +1007,7 @@ function calBuild(snap,fin,today){
  for(const l of fin?.lines||[]){const c=byId.get(String(l.caseId));if(!c||c.workflow_status==='cancelled')continue;const due=paymentReminder(l,today);if(due)add(c,'payment',due.date,'payment:'+l.caseId,{amount:l.unpaid,overdue:due.state==='overdue'});}
  return events.sort((a,b)=>a.day.localeCompare(b.day)||a.time.localeCompare(b.time)||a.id.localeCompare(b.id));
 }
-let calSelected='',calView='month',calEmployee='all',calProvider='all',calType='all',calWholeMonth=true;
+let calSelected='',calView='month',calEmployee='all',calProvider='all',calType='all',calWholeMonth=true,calFocusCase='';
 function calInitialDay(events,today){
  const dated=events.map(e=>e.day).sort();
  const current=dated.filter(day=>day.slice(0,7)===today.slice(0,7));
@@ -1015,23 +1046,30 @@ function renderCalendar(){
  const provider=(snapshot.providers||[]).find(p=>String(p.id)===e.providerId)?.name||t('غير محدد','Unspecified');
  const employee=(snapshot.employees||[]).find(p=>String(p.id)===e.employeeId)?.name||t('غير محدد','Unassigned');
  const desc=e.kind==='payment'?cash(e.amount)+(e.overdue?' · '+t('متأخرة','Overdue'):''):e.kind==='followup'?(e.reason||t('تذكير بالموعد','Appointment reminder')):e.kind==='transport'?(e.direction==='pickup'?t('استلام','Pickup'):e.direction==='dropoff'?t('توصيل','Drop-off'):e.direction==='both'?t('استلام وتوصيل','Pickup & drop-off'):t('نقل','Transport')):e.preferred?t('موعد مفضل غير مؤكد','Preferred date, unconfirmed'):e.dateOnly?t('تاريخ خدمة بلا وقت','Service date, no time'):e.kind==='booking'?(e.confirmed?t('موعد مؤكد','Confirmed appointment'):t('موعد مسجل','Recorded appointment')):t('خدمة مكتملة','Service completed');
- return '<div class="cal-event"><span class="cal-mark" style="background:'+calKinds[e.kind][2]+'"></span><div class="cal-info"><b>'+html(e.client||t('بدون اسم','Unnamed'))+'</b><small>'+html(kindLabel(e.kind)+' · '+(e.time||t('بدون وقت محدد','No time specified')))+'</small><small>'+html([e.service,provider,employee,caseCode(e.caseId)].filter(Boolean).join(' · '))+'</small><small class="'+(e.overdue?'cal-overdue':'')+'">'+html(desc)+'</small></div><button class="cal-btn" type="button" data-cal-case="'+html(e.caseId)+'" data-cal-event="'+html(e.kind)+'">'+html(e.kind==='payment'&&mayWrite()?t('الدفعة','Payment'):t('فتح','Open'))+'</button></div>';
+ return '<div class="cal-event" data-booking-id="'+html(e.caseId)+'" '+(calFocusCase===e.caseId&&e.kind==='booking'?'style="border:2px solid #2454a2;border-radius:12px;background:#edf4ff;padding:10px"':'')+'><span class="cal-mark" style="background:'+calKinds[e.kind][2]+'"></span><div class="cal-info"><b>'+html(e.client||t('بدون اسم','Unnamed'))+'</b><small>'+html(kindLabel(e.kind)+' · '+(e.time||t('بدون وقت محدد','No time specified')))+'</small><small>'+html([e.service,provider,employee,websiteIds?.has(String(e.caseId))?t('الموقع الإلكتروني','Website'):'',caseCode(e.caseId)].filter(Boolean).join(' · '))+'</small><small class="'+(e.overdue?'cal-overdue':'')+'">'+html(desc)+'</small></div><button class="cal-btn" type="button" data-cal-case="'+html(e.caseId)+'" data-cal-event="'+html(e.kind)+'">'+html(e.kind==='payment'&&mayWrite()?t('الدفعة','Payment'):t('فتح','Open'))+'</button></div>';
  };
  let last='',agenda='';for(const e of display){if(e.day!==last&&(calView!=='month'||calWholeMonth)){last=e.day;agenda+='<div class="cal-group">'+html(labelDay(e.day))+'</div>';}agenda+=eventHtml(e);}
+ const attention=mayWrite()&&W?.appointmentAttention?W.appointmentAttention(snapshot.cases,today,calEmployee,calProvider):[];
+ const attentionHtml=mayWrite()?'<section id="calAppointmentAttention" class="cal-panel" style="margin:10px 0"><h2>'+html(t('مواعيد اليوم والمتابعات المتأخرة','Today’s appointments and overdue follow-ups'))+' ('+attention.length+')</h2><p class="hint">'+html(t('حسب الموظفة ومقدم الخدمة المحددين. الموعد لا يعتبر منجزاً إلا بعد تسجيل إتمامه.','Uses the selected employee and provider. Appointments remain open until completion is recorded.'))+'</p>'+(attention.map(row=>{
+  const c=snapshot.cases.find(x=>String(x.id)===row.caseId),stamp=calStamp(row.dueAt),employee=(snapshot.employees||[]).find(x=>String(x.id)===row.employeeId)?.name||'—';
+  return '<div class="cal-event"><div class="cal-info"><b>'+html(c?.client_name||'—')+'</b> <span class="status '+(row.state==='overdue'?'unpaid':'partial')+'">'+html(row.state==='overdue'?t('متأخرة','Overdue'):t('اليوم','Today'))+'</span><small>'+html([calDate(stamp.day),stamp.time,employee,c?.requested_service||c?.service_name||'',websiteCase(c)?'Website':''].filter(Boolean).join(' · '))+'</small></div><button type="button" class="cal-btn" data-cal-case="'+html(row.caseId)+'" data-cal-event="booking">'+html(t('متابعة','Follow up'))+'</button></div>';
+ }).join('')||'<p class="hint">'+html(t('لا توجد مواعيد مستحقة للمتابعة حالياً.','No appointments currently due for follow-up.'))+'</p>')+'</section>':'';
+ const pendingWeb=mayWrite()?(snapshot.cases||[]).filter(c=>c.appointment_at&&websiteOutstanding(c).length&&(calEmployee==='all'||String(c.employee_id)===calEmployee)&&(calProvider==='all'||String(c.provider_id)===calProvider)):[];
+ const pendingWebHtml=pendingWeb.length?'<section id="calWebsiteOutstanding" class="cal-panel" style="margin:10px 0"><h2>'+html(t('حجوزات الموقع — بيانات ومستحقات تحتاج استكمال','Website bookings — outstanding details and accounts'))+' ('+pendingWeb.length+')</h2>'+pendingWeb.map(c=>'<div class="cal-event"><div class="cal-info"><b>'+html(c.client_name||'—')+'</b><small>'+html([caseCode(c.id),calDate(calStamp(c.appointment_at).day),(snapshot.employees||[]).find(x=>String(x.id)===String(c.employee_id))?.name||t('غير معيّنة','Unassigned'),webOutstandingLabels(websiteOutstanding(c))].join(' · '))+'</small></div><button class="cal-btn" type="button" data-cal-case="'+html(c.id)+'" data-cal-event="booking">'+html(t('استكمال العملية','Complete booking'))+'</button></div>').join('')+'</section>':'';
  const overdue=filtered.filter(e=>e.kind==='payment'&&e.overdue);
  const monthCounts=new Map();for(const e of events){const month=e.day.slice(0,7);monthCounts.set(month,(monthCounts.get(month)||0)+1);}
  const months=[...new Set([today.slice(0,7),calSelected.slice(0,7),...monthCounts.keys()])].sort().reverse();
  const monthPicker='<label class="cal-period">'+html(t('انتقلي إلى شهر','Jump to month'))+' <select id="calMonthPicker" style="width:auto;max-width:100%">'+months.map(m=>'<option value="'+m+'" '+(m===calSelected.slice(0,7)?'selected':'')+'>'+m.slice(5)+'/'+m.slice(0,4)+' · '+(monthCounts.get(m)||0)+'</option>').join('')+'</select></label>';
  const monthEmpty=!monthCounts.get(today.slice(0,7));
- const note=monthEmpty&&latest?'<div class="cal-panel" style="margin-bottom:10px;background:#fffaf0;color:#785817">'+html(t('لا توجد أحداث مسجلة في الشهر الحالي ضمن LIVE. آخر تاريخ فيه بيانات: ','No events recorded in the current LIVE month. Latest recorded date: ')+labelDay(latest)+t(' — يمكنك عرض الأشهر السابقة.',' — earlier months are available.'))+'</div>':'';
+ const note=monthEmpty&&latest?'<div class="cal-panel" style="margin-bottom:10px;background:#fffaf0;color:#785817">'+html(t('لا توجد أحداث مسجلة في الشهر الحالي ضمن TEST. آخر تاريخ فيه بيانات: ','No events recorded in the current TEST month. Latest recorded date: ')+labelDay(latest)+t(' — يمكنك عرض الأشهر السابقة.',' — earlier months are available.'))+'</div>':'';
  const summary='<div class="cal-period" style="margin:8px 0">'+html(t('أحداث الفترة: ','Events in period: ')+periodEvents.length+' · '+t('بعد الفلترة: ','Filtered: ')+filtered.filter(e=>period.has(e.day)).length)+'</div>';
- root.innerHTML='<div class="cal-head"><div><h1>'+html(t('التقويم الذكي','Smart Calendar'))+'</h1><p>'+html(t('الحجوزات والمتابعات والدفعات · توقيت الكويت','Bookings, follow-ups & payments · Kuwait time'))+'</p></div><div class="cal-tools">'+h('today',t('اليوم','Today'))+(latest?h('latest',t('آخر بيانات','Latest data')):'')+h('refresh',t('تحديث','Refresh'))+'</div></div>'+note+'<div class="cal-tools" style="margin:8px 0">'+monthPicker+'</div>'+summary+'<div class="cal-summary">'+stats+'</div><div class="cal-filters"><label>'+html(t('الموظفة','Employee'))+'<select id="calEmployee">'+options(snapshot.employees||[],calEmployee,t('كل الموظفين','All staff'))+'</select></label><label>'+html(t('مقدم الخدمة','Provider'))+'<select id="calProvider">'+options(snapshot.providers||[],calProvider,t('كل مقدمي الخدمات','All providers'))+'</select></label><label>'+html(t('نوع الموعد','Event type'))+'<select id="calType"><option value="all">'+html(t('الكل','All'))+'</option>'+kinds.map(k=>'<option value="'+k+'" '+(calType===k?'selected':'')+'>'+html(kindLabel(k))+'</option>').join('')+'</select></label></div><div class="cal-layout"><div class="cal-panel"><div class="cal-month-head">'+h('prev',t('السابق','Prev'))+'<h2>'+html(navLabel)+'</h2>'+h('next',t('التالي','Next'))+'</div><div class="cal-tools" style="margin-bottom:10px">'+h('month',t('شهري','Month'),calView==='month')+h('week',t('أسبوعي','Week'),calView==='week')+h('day',t('يومي','Day'),calView==='day')+'</div>'+grid+'<div class="cal-legend">'+kinds.map(k=>'<span><i class="cal-dot" style="background:'+calKinds[k][2]+'"></i>'+html(kindLabel(k))+'</span>').join('')+'</div></div><div class="cal-panel"><h2>'+html(calView==='month'?(calWholeMonth?t('جدول الشهر','Month agenda'):t('جدول يوم ','Agenda for ')+labelDay(calSelected)):t('جدول الفترة','Period agenda'))+'</h2>'+(calView==='month'?'<div class="cal-tools" style="margin:6px 0">'+h('whole',t('كل الشهر','Whole month'),calWholeMonth)+h('selected',t('اليوم المحدد','Selected day'),!calWholeMonth)+'</div>':'')+'<div class="cal-list">'+(agenda||'<div class="cal-empty">'+html(t('لا توجد مواعيد مسجلة في هذه الفترة.','No recorded events in this period.'))+'</div>')+'</div></div></div>'+(overdue.length?'<details class="cal-panel" style="margin-top:12px"><summary class="cal-overdue">'+html(t('دفعات متأخرة من جميع الفترات','Overdue payments across all periods')+' ('+overdue.length+')')+'</summary>'+overdue.map(e=>'<div class="cal-group">'+html(labelDay(e.day))+'</div>'+eventHtml(e)).join('')+'</details>':'');
+ root.innerHTML='<div class="cal-head"><div><h1>'+html(t('التقويم الذكي','Smart Calendar'))+'</h1><p>'+html(t('الحجوزات والمتابعات والدفعات · توقيت الكويت','Bookings, follow-ups & payments · Kuwait time'))+'</p></div><div class="cal-tools">'+h('today',t('اليوم','Today'))+(latest?h('latest',t('آخر بيانات','Latest data')):'')+h('refresh',t('تحديث','Refresh'))+'</div></div>'+note+'<div class="cal-tools" style="margin:8px 0">'+monthPicker+'</div>'+summary+'<div class="cal-summary">'+stats+'</div><div class="cal-filters"><label>'+html(t('الموظفة','Employee'))+'<select id="calEmployee">'+options(snapshot.employees||[],calEmployee,t('كل الموظفين','All staff'))+'</select></label><label>'+html(t('مقدم الخدمة','Provider'))+'<select id="calProvider">'+options(snapshot.providers||[],calProvider,t('كل مقدمي الخدمات','All providers'))+'</select></label><label>'+html(t('نوع الموعد','Event type'))+'<select id="calType"><option value="all">'+html(t('الكل','All'))+'</option>'+kinds.map(k=>'<option value="'+k+'" '+(calType===k?'selected':'')+'>'+html(kindLabel(k))+'</option>').join('')+'</select></label></div>'+attentionHtml+pendingWebHtml+'<div class="cal-layout"><div class="cal-panel"><div class="cal-month-head">'+h('prev',t('السابق','Prev'))+'<h2>'+html(navLabel)+'</h2>'+h('next',t('التالي','Next'))+'</div><div class="cal-tools" style="margin-bottom:10px">'+h('month',t('شهري','Month'),calView==='month')+h('week',t('أسبوعي','Week'),calView==='week')+h('day',t('يومي','Day'),calView==='day')+'</div>'+grid+'<div class="cal-legend">'+kinds.map(k=>'<span><i class="cal-dot" style="background:'+calKinds[k][2]+'"></i>'+html(kindLabel(k))+'</span>').join('')+'</div></div><div class="cal-panel"><h2>'+html(calView==='month'?(calWholeMonth?t('جدول الشهر','Month agenda'):t('جدول يوم ','Agenda for ')+labelDay(calSelected)):t('جدول الفترة','Period agenda'))+'</h2>'+(calView==='month'?'<div class="cal-tools" style="margin:6px 0">'+h('whole',t('كل الشهر','Whole month'),calWholeMonth)+h('selected',t('اليوم المحدد','Selected day'),!calWholeMonth)+'</div>':'')+'<div class="cal-list">'+(agenda||'<div class="cal-empty">'+html(t('لا توجد مواعيد مسجلة في هذه الفترة.','No recorded events in this period.'))+'</div>')+'</div></div></div>'+(overdue.length?'<details class="cal-panel" style="margin-top:12px"><summary class="cal-overdue">'+html(t('دفعات متأخرة من جميع الفترات','Overdue payments across all periods')+' ('+overdue.length+')')+'</summary>'+overdue.map(e=>'<div class="cal-group">'+html(labelDay(e.day))+'</div>'+eventHtml(e)).join('')+'</details>':'');
  el('calMonthPicker').onchange=e=>{calSelected=e.target.value+'-01';calView='month';calWholeMonth=true;renderCalendar();};
  for(const [id,fn] of [['calEmployee',x=>calEmployee=x],['calProvider',x=>calProvider=x],['calType',x=>calType=x]]){el(id).onchange=e=>{fn(e.target.value);renderCalendar();};}
  root.querySelectorAll('[data-cal-action]').forEach(b=>b.onclick=async()=>{const a=b.dataset.calAction;if(a==='today'){calSelected=localDate();calWholeMonth=false;}else if(a==='latest'){calSelected=latest||localDate();calView='month';calWholeMonth=true;calEmployee='all';calProvider='all';calType='all';}else if(a==='whole')calWholeMonth=true;else if(a==='selected')calWholeMonth=false;else if(a==='prev'||a==='next'){const n=a==='next'?1:-1;calSelected=calView==='month'?calMonthShift(calSelected,n):calShift(calSelected,n*(calView==='week'?7:1));if(calView==='month')calWholeMonth=true;}else if(a==='refresh'){try{b.disabled=true;await refresh();}catch(e){toast(t('تعذر تحديث التقويم','Calendar refresh failed'));}finally{b.disabled=false;}return;}else {calView=a;if(a==='month')calWholeMonth=true;}renderCalendar();});
  root.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{calSelected=b.dataset.calDay;calWholeMonth=false;renderCalendar();});
  root.querySelectorAll('[data-cal-kind]').forEach(b=>b.onclick=()=>{calType=calType===b.dataset.calKind?'all':b.dataset.calKind;renderCalendar();});
- root.querySelectorAll('[data-cal-case]').forEach(b=>b.onclick=()=>{if(b.dataset.calEvent==='payment'&&mayWrite())window.pawFinanceOpen(b.dataset.calCase,'main');else window.openCaseDetails(b.dataset.calCase);});
+ root.querySelectorAll('[data-cal-case]').forEach(b=>b.onclick=()=>{if(b.dataset.calEvent==='payment'&&mayWrite()&&!websiteIds?.has(String(b.dataset.calCase)))window.pawFinanceOpen(b.dataset.calCase,'main');else window.openCaseDetails(b.dataset.calCase);});
 }
 
 
@@ -1488,6 +1526,7 @@ window.pawIntakeShowFullCase=function(){
  const id=intakeId;closeModal('pawQuickIntakeModal');if(id!=null)window.openCaseDetails(id);
 };
 window.pawBookingReview=function(id){
+ const web=snapshot?.cases.find(x=>String(x.id)===String(id));if(compactWebsite&&web&&mayWrite()&&websiteCase(web)){compactWebsite.open(id);return;}
  if(!mayWrite())return alert('هذه العملية تتطلب صلاحية التعديل');
  const c=snapshot?.cases.find(x=>String(x.id)===String(id));
  if(!c)return alert('لم يتم العثور على الحالة. حدّثي الصفحة.');
@@ -1561,7 +1600,7 @@ window.pawIntakeSave=async function(){
  }catch(e){error.textContent=message(e);}
  finally{intakeBusy=false;btn.disabled=false;btn.textContent='حفظ البيانات الناقصة وتحديث الحسابات';}
 };
-window.pawFinanceOpen=function(caseId,component='main'){if(saving)return;const l=findLine(caseId,component);if(!l)return;if(!mayActOnLine(l)){alert('مشاهدة فقط');return}dialog();activeAction={caseId:String(caseId),component,revision:l.revision,requestId:crypto.randomUUID(),line:l};set('financeActionTitle',actionLabel(l));set('financeActionError','');let body='<div class="card" style="box-shadow:none"><b>'+html(detail(l))+'</b><div class="hint">'+caseCode(caseId)+' • '+html(providerName(l.providerId))+' • ' +t(component==='transport'?'النقل':'الخدمة')+'</div></div>';const reviewOnly=!l.action;el('financeActionSave').style.display=reviewOnly?'none':'';if(l.unknown)body+='<div class="field"><label><!--paw-i18n-->هل العميل دفع قيمة النقل؟</label><select id="finConfirmPaid"><option value=""><!--paw-i18n-->اختاري</option><option value="yes"><!--paw-i18n-->نعم، تم استلامه</option><option value="no"><!--paw-i18n-->لا، لم يدفع النقل</option></select></div>';
+window.pawFinanceOpen=function(caseId,component='main'){if(saving)return;if(component==='main'&&compactWebsite&&mayWrite()&&websiteIds?.has(String(caseId))){compactWebsite.open(caseId);return;}const l=findLine(caseId,component);if(!l)return;if(!mayActOnLine(l)){alert('مشاهدة فقط');return}dialog();activeAction={caseId:String(caseId),component,revision:l.revision,requestId:crypto.randomUUID(),line:l};set('financeActionTitle',actionLabel(l));set('financeActionError','');let body='<div class="card" style="box-shadow:none"><b>'+html(detail(l))+'</b><div class="hint">'+caseCode(caseId)+' • '+html(providerName(l.providerId))+' • ' +t(component==='transport'?'النقل':'الخدمة')+'</div></div>';const reviewOnly=!l.action;el('financeActionSave').style.display=reviewOnly?'none':'';if(l.unknown)body+='<div class="field"><label><!--paw-i18n-->هل العميل دفع قيمة النقل؟</label><select id="finConfirmPaid"><option value=""><!--paw-i18n-->اختاري</option><option value="yes"><!--paw-i18n-->نعم، تم استلامه</option><option value="no"><!--paw-i18n-->لا، لم يدفع النقل</option></select></div>';
 if(l.action==='client_paid'||l.unknown)body+='<div class="field"><label><!--paw-i18n-->جهة استلام دفعة العميل</label><select id="finRecipient" onchange="pawFinanceTransportRouteChanged()"><option value=""><!--paw-i18n-->اختاري جهة الاستلام</option><option value="pawapp">PawApp</option><option value="provider">'+html(providerName(l.providerId))+' مباشرة</option></select></div>';
 if(l.component==='main'&&l.action==='client_paid'&&!l.isPaid&&l.unpaid>0n){
  body+='<div class="card" style="box-shadow:none"><div>'+html(t('إجمالي الخدمة','Service total'))+': <b>'+cash(l.total)+'</b></div><div>'+html(t('المدفوع سابقاً','Previously paid'))+': <b>'+cash(l.paid)+'</b></div><div>'+html(t('المتبقي','Outstanding'))+': <b>'+cash(l.unpaid)+'</b></div></div>'+
@@ -1630,8 +1669,63 @@ function newBookingPrompt(items){
 }
 window.saveCase=async function(){if(saving)return;try{const patch=basics('c');const phone=F.validPhone(patch.client_phone);const missing=newBookingMissing(patch,phone);if(missing.length){newBookingPrompt(missing);return;}patch.client_name=v('cClient').trim()||'+'+phone;patch.service_id=bookingServiceId(snapshot?.services,patch.provider_id,patch.service_name,null,true);const q=pricing();if(q.total===0n){newBookingPrompt([['cAmount','سعر الخدمة','Service price']]);return;}Object.assign(patch,{total_amount:F.format(q.total),fee_type:v('cFeeType'),fee_value:v('cCommission')||'0',service_date:v('cDate')||localDate(),payment_method:v('cPayMethod'),notes:v('cNotes')||null,client_payment_note:v('cPaymentNote')||null,client_due_date:v('cClientDueDate')||null,source:v('cSource')||'manual_test',requested_service:patch.service_name});const payments={main:{paid:v('cClientPaid')==='paid',recipient:v('cPaidTo')}};if(payments.main.paid&&!payments.main.recipient)throw Error('اختاري جهة استلام دفعة العميل.');if(v('cTransportNeeded')==='yes'){const tq=F.quote(v('cTransportTotal'),v('cFinTransportFeeType')||'fixed',v('cTransportPaw')||'0');const transportMissing=[[!v('cTransportProvider'),'cTransportProvider','شركة النقل','Transport provider'],[!v('cTransportDirection'),'cTransportDirection','اتجاه النقل','Transport direction'],[tq.total===0n,'cTransportTotal','سعر النقل','Transport price']].filter(x=>x[0]).map(x=>x.slice(1));if(transportMissing.length){newBookingPrompt(transportMissing);return;}Object.assign(patch,{transport_provider_id:v('cTransportProvider'),transport_total_amount:F.format(tq.total),transport_fee_type:v('cFinTransportFeeType')||'fixed',transport_fee_value:v('cTransportPaw')||'0',transport_direction:v('cTransportDirection'),transport_at:iso(v('cTransportAt')),pickup_location:v('cPickupLocation')||null,dropoff_location:v('cDropoffLocation')||null});payments.transport={paid:v('cFinTransportPaid')==='yes',recipient:v('cFinTransportRecipient')};if(payments.transport.paid&&!payments.transport.recipient)throw Error('اختاري جهة استلام مبلغ النقل.');}saving=true;const result=await saveAtomic('newcase',null,patch,payments,null);if(result?.case_id)await linkSavedPet(window.pawPetLinkNewCase,result.case_id);await refresh();showPage('cases');toast('تم حفظ الخدمة والنقل والحسابات معًا');}catch(e){alert(message(e))}finally{saving=false}};
 window.saveCaseDetails=async function(){if(saving)return;const id=v('editCaseId'),c=snapshot?.cases.find(x=>String(x.id)===id);if(!c)return;try{const patch=basics('e');patch.service_id=bookingServiceId(snapshot?.services,patch.provider_id,patch.service_name,c,false);const editedName=v('eClientName').trim();if(editedName)patch.client_name=editedName;Object.assign(patch,{total_amount:v('eTotalAmount')||'0',fee_type:v('eFeeType'),fee_value:v('eFeeValue')||'0',payment_method:v('ePaymentMethod'),client_due_date:v('eClientDueDate')||null});F.quote(patch.total_amount,patch.fee_type,patch.fee_value);const payments={main:{paid:v('eClientPaid')==='paid',recipient:v('ePaidTo'),...(v('ePawappCollected')==='yes'?{commission_received:true}:{})}};if(payments.main.paid&&!payments.main.recipient)throw Error('اختاري جهة استلام دفعة العميل.');const tp=v('eFinTransportProvider');if(tp){F.quote(v('eFinTransportTotal')||'0',v('eFinTransportFeeType'),v('eFinTransportFeeValue')||'0');Object.assign(patch,{transport_provider_id:tp,transport_total_amount:v('eFinTransportTotal')||'0',transport_fee_type:v('eFinTransportFeeType'),transport_fee_value:v('eFinTransportFeeValue')||'0',transport_direction:v('eFinTransportDirection')||null,transport_at:iso(v('eFinTransportAt')),pickup_location:v('eFinPickup')||null,dropoff_location:v('eFinDropoff')||null});}else if(c.transport_provider_id){Object.assign(patch,{transport_provider_id:null,transport_total_amount:'0',transport_fee_type:'fixed',transport_fee_value:'0'});}saving=true;await saveAtomic('edit-'+id,Number(id),patch,payments,editorRevision);window.pawPetCases=db.cases;await linkSavedPet(window.pawPetConfirmCase,Number(id));closeModal('completeCaseModal');await refresh();toast('تم الحفظ وتحديث الحسابات');}catch(e){alert(message(e))}finally{saving=false}};
-window.openCaseDetails=function(id){hydrate();legacyOpen(id);const c=snapshot?.cases.find(x=>String(x.id)===String(id));if(!c)return;editorRevision=c.finance_revision||0;const tp=el('eFinTransportProvider');if(tp){tp.innerHTML='<option value=""><!--paw-i18n-->بدون نقل</option>'+snapshot.providers.map(p=>'<option value="'+p.id+'">'+html(p.name)+'</option>').join('');tp.value=c.transport_provider_id||'';}for(const[k,value]of Object.entries({eFinTransportTotal:c.transport_total_amount||0,eFinTransportFeeType:c.transport_fee_type||'fixed',eFinTransportFeeValue:c.transport_fee_value??c.transport_pawapp_amount??0,eFinTransportDirection:c.transport_direction||'',eFinTransportAt:localInput(c.transport_at),eFinPickup:c.pickup_location||'',eFinDropoff:c.dropoff_location||''}))if(el(k))el(k).value=value;const tl=findLine(id,'transport');if(el('financeEditTransportStatus'))el('financeEditTransportStatus').innerHTML=tl?html(detail(tl))+'<div class="actions">'+(actionable(tl)?actionButton(tl):'')+'</div>':'';
-window.pawPetCases=db.cases;window.pawPetPrefillCase?.(id);const ls=linesFor(id),pending=ls.filter(actionable);if(!pending.length)set('workflowTaskLabel','لا توجد مستحقات مالية ناقصة');else set('workflowTaskLabel',pending.map(l=>(l.component==='transport'?'النقل: ':'الخدمة: ')+detail(l)).join(' • '));if(el('eAppointmentAt'))el('eAppointmentAt').value=localInput(c.appointment_at);
+window.openCaseDetails=function(id){const web=snapshot?.cases.find(x=>String(x.id)===String(id));if(!forceFullWebsite&&compactWebsite&&web&&mayWrite()&&websiteCase(web)){compactWebsite.open(id);return;}hydrate();legacyOpen(id);const c=snapshot?.cases.find(x=>String(x.id)===String(id));if(!c)return;editorRevision=c.finance_revision||0;const tp=el('eFinTransportProvider');if(tp){tp.innerHTML='<option value=""><!--paw-i18n-->بدون نقل</option>'+snapshot.providers.map(p=>'<option value="'+p.id+'">'+html(p.name)+'</option>').join('');tp.value=c.transport_provider_id||'';}for(const[k,value]of Object.entries({eFinTransportTotal:c.transport_total_amount||0,eFinTransportFeeType:c.transport_fee_type||'fixed',eFinTransportFeeValue:c.transport_fee_value??c.transport_pawapp_amount??0,eFinTransportDirection:c.transport_direction||'',eFinTransportAt:localInput(c.transport_at),eFinPickup:c.pickup_location||'',eFinDropoff:c.dropoff_location||''}))if(el(k))el(k).value=value;const tl=findLine(id,'transport');if(el('financeEditTransportStatus'))el('financeEditTransportStatus').innerHTML=tl?html(detail(tl))+'<div class="actions">'+(actionable(tl)?actionButton(tl):'')+'</div>':'';
+window.pawPetCases=db.cases;window.pawPetPrefillCase?.(id);const ls=linesFor(id),pending=ls.filter(actionable);if(websiteCase(c)&&Number(c.total_amount||0)<=0)set('workflowTaskLabel',t('السعر غير محدد — استكملي سعر الخدمة','Price not set — complete service pricing'));else if(!pending.length)set('workflowTaskLabel','لا توجد مستحقات مالية ناقصة');else set('workflowTaskLabel',pending.map(l=>(l.component==='transport'?'النقل: ':'الخدمة: ')+detail(l)).join(' • '));if(el('eAppointmentAt'))el('eAppointmentAt').value=localInput(c.appointment_at);
+ const old=el('pawWebAppointmentButton');old?.remove();if(canScheduleWebsite(c)&&el('eAppointmentAt')){const button=document.createElement('button');button.id='pawWebAppointmentButton';button.type='button';button.className='btn primary';button.style.cssText='width:100%;margin-top:8px';button.textContent=t('تأكيد الموعد والانتقال للتقويم','Confirm and open calendar');button.onclick=()=>openWebsiteAppointment(c.id,true);el('eAppointmentAt').closest('.field')?.appendChild(button);}
+};
+const canScheduleWebsite=c=>!!c&&mayWrite()&&websiteCase(c)&&['new_request','client_contacted','provider_confirmed','doctor_confirmed'].includes(c.workflow_status);
+function openWebsiteAppointment(id,fromEditor=false){
+ const c=snapshot?.cases.find(x=>String(x.id)===String(id));
+ if(!canScheduleWebsite(c)||!compactWebsite)return;
+ let prefill=null;
+ if(fromEditor){
+  if(!confirm(t('سيتم حفظ الحجز والسعر من الشاشة المختصرة. احفظي أي تعديلات أخرى على العميل أو النقل أولاً. المتابعة؟','The compact screen saves booking and price. Save other customer or transport changes first. Continue?')))return;
+  prefill={provider:v('eProvider'),employee:v('eEmployee'),serviceName:v('eService'),at:v('eAppointmentAt'),price:v('eTotalAmount')==='0'?'':v('eTotalAmount'),type:v('eFeeType'),fee:v('eFeeValue')};
+  closeModal('completeCaseModal');
+ }
+ compactWebsite.open(id,prefill);
+}
+if(window.PawWebsiteBookingUI){
+ compactWebsite=window.PawWebsiteBookingUI.create({
+  F,t,html,cash,snapshot:()=>snapshot,line:findLine,canOpen:c=>mayWrite()&&websiteCase(c),
+  employee:()=>window.PAWAPP_AUTH?.access?.employee_id||'',localInput,localDate,canAct:mayActOnLine,message,
+  full:id=>{forceFullWebsite=true;try{window.openCaseDetails(id);}finally{forceFullWebsite=false;}},
+  finance:(id,component)=>window.pawFinanceOpen(id,component),
+  complete:async id=>{await window.completeAppointmentFollowup(id);await refresh();},
+  save:async payload=>{
+   if(!mayWrite())throw Error('No permission');
+   const key='web-compact-'+payload.p_case_id;
+   const req={...payload,p_request_id:requestFor(key,payload)};
+   const {data,error}=await websiteLiveRpc('paw_live_save_website_bundle',req);
+   if(error)throw Error(error.message);
+   requests.delete(key);return data;
+  },
+  afterSave:async(id,result,payload,confirmAppointment)=>{
+   if(String(result?.id)!==String(id))throw Error('Booking response invalid');
+   await refresh();
+   const saved=snapshot?.cases.find(x=>String(x.id)===String(id));
+   if(!saved||String(saved.provider_id)!==String(payload.p_provider)||String(saved.service_id)!==String(payload.p_service)||String(saved.employee_id)!==String(payload.p_employee))throw Error('Saved booking could not be refreshed');
+   if(payload.p_quote){const quote=F.quote(payload.p_quote.total,payload.p_quote.type,payload.p_quote.fee);if(F.minor(saved.total_amount)!==quote.total||F.minor(saved.pawapp_amount)!==quote.paw||F.minor(saved.provider_amount)!==quote.provider)throw Error('Saved quote does not match');}
+   if(confirmAppointment){
+    const actual=W.calendarTarget(saved);
+    if(!actual||(payload.p_appointment&&Date.parse(saved.appointment_at)!==Date.parse(payload.p_appointment)))throw Error('Saved appointment could not be refreshed');
+    calSelected=actual.day;calView='day';calWholeMonth=false;calEmployee=actual.employeeId;calProvider='all';calType='booking';calFocusCase=actual.caseId;
+    await legacyShowPage('smartcalendar');renderCalendar();
+    el('smartcalendar')?.querySelector('[data-booking-id="'+actual.caseId+'"]')?.scrollIntoView({block:'nearest'});
+   }
+   toast(confirmAppointment?t('تم حفظ الحجز والحسابات والموعد','Booking and accounts saved'):t('تم حفظ البيانات والحسابات','Details and accounts saved'));
+  },
+  savedRefreshFailed:()=>alert(t('تم الحفظ، لكن تعذر تحديث العرض. حدّثي الصفحة ولا تكرري التسجيل.','Saved, but the view could not refresh. Refresh the page; do not record again.'))
+ });
+}
+const priorWorkflowStatus=window.saveWorkflowStatus;
+window.saveWorkflowStatus=async function(){
+ const c=snapshot?.cases.find(x=>String(x.id)===v('editCaseId'));
+ if(canScheduleWebsite(c)&&v('eWorkflowStatus')==='provider_confirmed'){
+  el('eWorkflowStatus').value=c.workflow_status;
+  openWebsiteAppointment(c.id,true);return;
+ }
+ return priorWorkflowStatus();
 };
 const oldFocusedEditor=window.openCaseWorkflow;
 window.openCaseWorkflow=function(id,mode){if(mode==='finance'){const pending=linesFor(id).find(actionable);if(pending){window.pawFinanceOpen(id,pending.component);return;}}oldFocusedEditor(id,mode);};
@@ -1716,13 +1810,35 @@ if(typeof fillProviders==='function')fillProviders();if(typeof fillStaff==='func
 try {
  window.PawDashboardAssistant?.({
   allowed:()=>srAllowed()&&!!window.PAWAPP_AUTH?.session,
+  interpret:async(question,context)=>{
+   const a=window.PAWAPP_AUTH;if(!srAllowed()||!a?.session||a.client?.supabaseUrl!=='https://faireklbtnbcvvgiyyxd.supabase.co'||!location.pathname.split('/').includes('live'))throw Error('Model unavailable');
+   const {data,error}=await a.client.functions.invoke('concierge-dr-paw-chat-live',{body:{question,context}});if(error||!data)throw Error('Model unavailable');return data;
+  },
   today:localDate,cash,refresh,
   goalPercent:(earned,goal)=>epGoalStats(earned,goal).percent,
-  report:month=>{
+  report:async(month,range=null,kind='')=>{
    const today=localDate();
    if(!srAllowed()||!window.PAWAPP_AUTH?.session||!snapshot||!model||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||month<'2000-01'||month>today.slice(0,7))throw Error('Report unavailable');
-   const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null);
-   return {...result,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent)};
+   if(range&&(!['day'].includes(range.mode)||range.from!==range.to||range.from!==epDate(range.from)||range.from>today||range.from.slice(0,7)!==month))throw Error('Invalid report period');
+   const result=srBuild(snapshot,model,month,today,targetError?null:targetRows,epAdmin()?epTargetRows:null,range);
+   const admin=epAdmin(),auth=window.PAWAPP_AUTH,user=auth?.session?.user?.id||auth?.user?.id;
+   let topCustomers=null,campaignPlatforms=null;
+   if(admin&&kind==='top_customer'){
+    const groups=new Map(),seen=new Set();let unknown=0;
+    for(const c of snapshot.cases||[]){
+     const day=epDate(c.service_date),id=String(c.id??'');
+     if(!id||seen.has(id)||c.workflow_status==='cancelled'||!epBetween(day,result.from,result.to))continue;
+     seen.add(id);const phone=F.validPhone(c.client_phone);if(!phone){unknown++;continue;}
+     const name=String(c.client_name||'').trim(),g=groups.get(phone)||{name:'',count:0};
+     if(name&&name.length<=200&&name!=='—')g.name=name;g.count++;groups.set(phone,g);
+    }
+    const max=Math.max(0,...[...groups.values()].map(g=>g.count));
+    topCustomers={leaders:[...groups.values()].filter(g=>g.count===max).map(g=>({name:g.name||t('عميل بدون اسم','Unnamed customer'),count:g.count})),unknown};
+   }
+   if(!srAllowed()||!window.PAWAPP_AUTH?.session||(window.PAWAPP_AUTH.session?.user?.id||window.PAWAPP_AUTH.user?.id)!==user||((kind==='top_customer'||kind==='campaign_platforms')&&!epAdmin())){topCustomers=null;campaignPlatforms=null;}
+
+   const marketing=epAdmin()&&typeof summarizeMarketing==='function'?summarizeMarketing(snapshot.cases||[],model.lines||[],F.validPhone,{from:result.from,to:result.to}):null;
+   return {...result,topCustomers,campaignPlatforms,bookingEstimate:result.target?targetBookingEstimate(model.lines,month,today,result.target,null):null,followupNow:homeFollowupCounts(id=>el(id)?.textContent),marketing:marketing?{cases:marketing.cases,completed:marketing.completed,groups:marketing.groups.map(g=>({key:g.key,cases:g.cases,completed:g.completed}))}:null};
   }
  });
 }catch(e){console.warn('LIVE dashboard assistant unavailable',e);}

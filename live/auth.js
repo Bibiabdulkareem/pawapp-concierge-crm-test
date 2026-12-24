@@ -70,7 +70,7 @@
     if (appLoaded) return;
     appLoaded = true;
     const script = document.createElement('script');
-    script.src = window.PAWAPP_AUTH?.access?.role==='marketing_manager' ? 'marketing-role-workspace.js?v=20261209-campaign2' : 'finance-entry.js?v=3.24-'+Date.now();
+    script.src = window.PAWAPP_AUTH?.access?.role==='qa_tester' ? 'qa-role-workspace.js?v=20261224-release' : window.PAWAPP_AUTH?.access?.role==='marketing_manager' ? 'marketing-role-workspace.js?v=20261209-campaign2' : 'finance-entry.js?v=3.24-'+Date.now();
     script.async = false;
     script.onerror = () => {
       appLoaded = false;
@@ -253,7 +253,7 @@
         return;
       }
       if(await checked(sb.rpc('is_test_admin'))!==true)throw new Error('Administrator verification required. Please sign out and sign in again.');
-    }else if(method==='email'&&['admin','operations','accountant','read_only','marketing_manager'].includes(access.role)){
+    }else if(method==='email'&&['admin','operations','accountant','read_only','marketing_manager','qa_tester'].includes(access.role)){
       if(await checked(sb.rpc('paw_test_email_stepup_status'))!==true){
         await showStaffEmailVerification(session);
         return;
@@ -283,6 +283,11 @@
       document.body.dataset.pawRole=access.role;
       document.querySelector('main.main')?.replaceChildren();
       document.querySelector('.bottom')?.setAttribute('hidden','');
+      document.querySelectorAll('.fab').forEach(n=>n.hidden=true);
+    }else if(access.role==='qa_tester'){
+      document.body.dataset.pawRole=access.role;
+      document.querySelector('main.main')?.replaceChildren();
+      document.querySelector('.bottom')?.replaceChildren();
       document.querySelectorAll('.fab').forEach(n=>n.hidden=true);
     }else applyRoleUI(access);
     loadAppOnce();

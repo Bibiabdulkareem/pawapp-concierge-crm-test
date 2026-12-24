@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0c3b78">
@@ -636,6 +638,7 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
 
 <div class="section"><h2><!--paw-i18n-->4. استكمال بيانات الحيوانات — قائمة محفوظة للمراجعة</h2></div>
 <p class="hint" style="margin-bottom:10px"><!--paw-i18n-->الطلبات الناقصة محفوظة هنا حتى لو انتقلت إلى العمليات. مو مهام متابعة للموظفة، ولا تنضاف لعدد المستحقات والمدفوعات. افتحي أي حالة وقت ما تحتاجين وتكمّلين بياناتها.</p>
+<section id="followupWebsiteSection" hidden style="margin:12px 0 20px;scroll-margin-top:120px"><div class="section"><h2><!--paw-i18n-->طلبات الموقع الإلكتروني <span class="status partial" style="font-size:14px" id="fuWebsite">—</span></h2></div><p class="hint"><!--paw-i18n-->طلبات جديدة أو غير مؤكدة تحتاج تواصل واستكمال الموعد. افتحي نفس العملية من هنا.</p><div id="followupWebsiteList" class="providerGrid" aria-live="polite"></div></section>
 <details id="followupIntakeDetails" class="card" style="margin-bottom:12px;scroll-margin-top:20px">
   <summary style="cursor:pointer;font-weight:700"><!--paw-i18n-->عرض طلبات استكمال البيانات (<span id="fuIntakeSummary">0</span>)</summary>
   <div style="margin-top:12px">
@@ -660,7 +663,7 @@ html[dir="ltr"] #authUserBar{justify-content:flex-end}
 <div class="title"><div><h1><!--paw-i18n-->العمليات والعملاء</h1><p><!--paw-i18n-->كل الحالات المسجلة وحالة التسوية</p></div><button class="btn yellow" onclick="openNewCase()"><!--paw-i18n-->+ عميل جديد</button></div>
 <div class="case-filters">
 <input id="caseSearch" class="search" placeholder="بحث باسم العميل، الشركة، الموظف أو Case ID..." aria-label="بحث بالاسم أو رقم العملية أو الموظف" oninput="renderCases()" data-paw-i18n-attrs="placeholder,aria-label">
-<div class="field" style="margin-top:10px"><label for="caseSourceFilter"><!--paw-i18n-->مصدر الطلب</label><select id="caseSourceFilter" onchange="renderCases()"><option value="all"><!--paw-i18n-->جميع المصادر</option><option value="booking"><!--paw-i18n-->Concierge Booking — حجز خدمة</option><option value="pet_information_form"><!--paw-i18n-->Pet Information — استكمال بيانات حيوان أليف</option><option value="other"><!--paw-i18n-->مصادر أخرى</option></select></div>
+<div class="field" style="margin-top:10px"><label for="caseSourceFilter"><!--paw-i18n-->مصدر الطلب</label><select id="caseSourceFilter" onchange="renderCases()"><option value="all"><!--paw-i18n-->جميع المصادر</option><option value="website"><!--paw-i18n-->الموقع الإلكتروني — Website</option><option value="booking"><!--paw-i18n-->Concierge Booking — حجز خدمة</option><option value="pet_information_form"><!--paw-i18n-->Pet Information — استكمال بيانات حيوان أليف</option><option value="other"><!--paw-i18n-->مصادر أخرى</option></select></div>
 <div class="grid2" style="margin-top:10px">
 <div class="field"><label for="caseStatusFilter"><!--paw-i18n-->فلتر الحالة</label><select id="caseStatusFilter" onchange="renderCases()"><option value="all"><!--paw-i18n-->كل الحالات</option><option value="client_unpaid"><!--paw-i18n-->العميل لم يسدد</option><option value="client_paid"><!--paw-i18n-->العميل سدد</option><option value="vendor_unpaid"><!--paw-i18n-->مستحق للشركة عند PawApp</option><option value="vendor_paid"><!--paw-i18n-->لا يوجد مستحق للشركة عند PawApp</option></select></div>
 <div class="field"><label for="caseProviderFilter"><!--paw-i18n-->فلتر الشركة / الفريلانسر</label><select id="caseProviderFilter" onchange="renderCases()"><option value="all"><!--paw-i18n-->كل الشركات / الفريلانسر</option></select></div>
@@ -862,7 +865,9 @@ window.PawProviderAffiliations=(function(){
 <script src="app-analytics.js?v=20261218-range-buttons2"></script>
 <!-- Optional campaign attribution report deferred; operational source and provider reports remain separate. -->
 <script src="staff-account-setup.js?v=20261218-2ba0551"></script>
-<script src="auth.js?v=20261218-1fd2de6"></script>
+<script src="forms-share-live.js?v=20261224-release"></script>
+<script src="auth.js?v=20261224-release"></script>
+<script defer src="website-editor-live.js?v=20261224-release"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="bulk-import.js?v=20261021-diagnostic7"></script>
 <script>

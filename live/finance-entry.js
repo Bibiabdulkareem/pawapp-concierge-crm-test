@@ -1,6 +1,7 @@
 /* Isolated LIVE boot sequence for the new Supabase environment. */
 (async function(){
   'use strict';
+  if(window.PAWAPP_AUTH?.client?.supabaseUrl!=='https://faireklbtnbcvvgiyyxd.supabase.co'||!window.PAWAPP_AUTH?.session||!location.pathname.split('/').includes('live'))throw Error('LIVE session required');
   if(window.__pawFinanceBoot)return;
   window.__pawFinanceBoot=true;
   const base=new URL('.',document.currentScript.src);
@@ -25,8 +26,10 @@
     if(!window.PAWAPP_AUTH?.client)throw new Error('سجلي الدخول أولًا.');
     await script('finance-core.js?v=3.24-'+Date.now());
     await script('accountant-format-hotfix.js?v=20261104-1');
+    await script('website-requests-core.js?v=20261224-preview');
+    await script('website-booking-ui.js?v=20261224-preview');
     await script('finance-ui.js?v=3.24-'+Date.now());
-    try{await script('paw-assistant.js?v=20261215-paid-scope1');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}
+    try{await script('paw-assistant.js?v=20261224-release');}catch(e){console.warn('Optional dashboard assistant unavailable',e);}
     // Optional campaign attribution is deferred; use recorded CRM sources.
     await script('app.js?v=3.24-'+Date.now());
     const start=Date.now();
@@ -39,6 +42,7 @@
     try{await script('marketing-ui.js?v=20261219-return1');}catch(e){console.warn('Optional marketing module unavailable',e);}
     // Finance install owns the initial snapshot; legacy initializers are skipped.
     await window.PawFinanceInstall();
+    window.PawFormsShare?.install();
     if(typeof window.renderStaff==='function')window.renderStaff();
     window.pawCheckInitialFollowups?.();
     await script('customer-phone-lookup.js?v=20261125-i18n3');

@@ -15,7 +15,7 @@ const NO_EXTERNAL_REFERENCE='بدون مرجع خارجي - تسوية مؤكد�
 const mayActOnLine=l=>mayWrite()||(maySettle()&&['provider_paid','commission_received'].includes(l?.action));
 let snapshot=null,model=null,loading=null,selectedProvider=null,activeAction=null,saving=false,editorRevision=null;
 function liveWebsiteSession(){const a=window.PAWAPP_AUTH;return a?.client?.supabaseUrl==='https://faireklbtnbcvvgiyyxd.supabase.co'&&!!a.session&&!!a.user?.id&&location.pathname.split('/').includes('live');}
-function websiteLiveRpc(name,args={}){if(!liveWebsiteSession()||!mayWrite()||!['paw_live_website_case_ids','paw_live_save_website_bundle'].includes(name))throw Error('Website permission required');return window.PAWAPP_AUTH.client.rpc(name,args);}
+function websiteLiveRpc(name,args={}){if(!liveWebsiteSession()||!mayWrite()||!['paw_live_website_case_ids','paw_live_save_website_bundle','paw_live_discard_unpriced_website_request'].includes(name))throw Error('Website permission required');return window.PAWAPP_AUTH.client.rpc(name,args);}
 const W=window.PawWebsiteRequests;
 let compactWebsite=null,forceFullWebsite=false;
 let websiteIds=null,websiteSourceError=false;
@@ -1700,9 +1700,24 @@ function openWebsiteAppointment(id,fromEditor=false){
  }
  compactWebsite.open(id,prefill);
 }
+const mayDiscardWebsite=()=>(liveWebsiteSession())&&window.PAWAPP_AUTH?.access?.role==='admin';
+const canDiscardWebsite=c=>mayDiscardWebsite()&&websiteCase(c)&&!!model&&window.PawWebsiteBookingUI?.canDiscardUnpriced(c,linesFor(c.id),true);
+async function discardWebsite(id,revision){
+ const c=snapshot?.cases.find(x=>String(x.id)===String(id));
+ if(!canDiscardWebsite(c)||c.finance_revision!==revision)throw Error(t('الطلب مرتبط بحسابات أو تغيّر. حدّثي الصفحة وراجعيه.','Request is protected or has changed. Refresh and review.'));
+ const {data,error}=await websiteLiveRpc('paw_live_discard_unpriced_website_request',{p_case_id:Number(id),p_revision:revision});if(error)throw Error(error.message);
+ if(String(data?.id)!==String(id)||data?.workflow_status!=='cancelled')throw Error(t('تعذر تأكيد الحذف، حدّثي الصفحة.','Removal not confirmed. Refresh the page.'));
+ return data;
+}
+async function refreshDiscardedWebsite(id){
+ await refresh();const c=snapshot?.cases.find(x=>String(x.id)===String(id));
+ if(!c||c.workflow_status!=='cancelled')throw Error(t('تعذر تحديث العرض، حدّثي الصفحة.','Refresh to confirm removal.'));
+ renderWebsiteQueue();renderCalendar();toast(t('تم حذف الطلب من المتابعات والتقويم','Request removed from follow-ups and calendar'));
+}
 if(window.PawWebsiteBookingUI){
  compactWebsite=window.PawWebsiteBookingUI.create({
   F,t,html,cash,snapshot:()=>snapshot,line:findLine,canOpen:c=>mayWrite()&&websiteCase(c),
+  canDiscard:canDiscardWebsite,discard:discardWebsite,afterDiscard:refreshDiscardedWebsite,
   employee:()=>window.PAWAPP_AUTH?.access?.employee_id||'',localInput,localDate,canAct:mayActOnLine,message,
   listAttachments:async id=>{if(!liveWebsiteSession()||!mayWrite()||!websiteIds?.has(String(id)))throw Error('Website permission required');return window.pawListWebsiteAttachments(id);},
   full:id=>{forceFullWebsite=true;try{window.openCaseDetails(id);}finally{forceFullWebsite=false;}},
@@ -1734,6 +1749,21 @@ if(window.PawWebsiteBookingUI){
   savedRefreshFailed:()=>alert(t('تم الحفظ، لكن تعذر تحديث العرض. حدّثي الصفحة ولا تكرري التسجيل.','Saved, but the view could not refresh. Refresh the page; do not record again.'))
  });
 }
+const priorCaseDelete=window.deleteCaseFromOperations;
+window.deleteCaseFromOperations=async function(id){
+ const c=snapshot?.cases.find(x=>String(x.id)===String(id));
+ if(!c){alert(t('تعذر تحديد الطلب، حدّثي الصفحة.','Request unavailable. Refresh the page.'));return;}
+ if(!websiteCase(c)){
+  if(c.source==='website'||(websiteIds===null&&c.source==='booking_form_test')){alert(t('تعذر التحقق من مصدر الطلب؛ لم يتم الحذف.','Website source could not be verified; nothing removed.'));return;}
+  return priorCaseDelete?.(id);
+ }
+ if(!canDiscardWebsite(c)){alert(t('حذف طلبات الموقع للأدمن فقط، قبل التسعير أو تسجيل الحسابات.','Only an admin can remove an unpriced website request without financial records.'));return;}
+ if(!confirm(t('حذف الطلب من المتابعات والتقويم؟ سيبقى سجل الإلغاء للمراجعة.','Remove from follow-ups and calendar? Cancellation history is retained.')))return;
+ if(saving)return;saving=true;let saved=false;
+ try{await discardWebsite(c.id,c.finance_revision);saved=true;closeModal('completeCaseModal');await refreshDiscardedWebsite(c.id);}
+ catch(ex){alert(saved?t('تم الحذف، لكن تعذر تحديث العرض. حدّثي الصفحة.','Removed, but refresh failed. Refresh the page.'):message(ex));}
+ finally{saving=false;}
+};
 const priorWorkflowStatus=window.saveWorkflowStatus;
 window.saveWorkflowStatus=async function(){
  const c=snapshot?.cases.find(x=>String(x.id)===v('editCaseId'));

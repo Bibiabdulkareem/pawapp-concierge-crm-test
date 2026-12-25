@@ -28,3 +28,12 @@ jobs:
       - run: node --check website-booking-ui.js && node --check finance-ui.js && node --check live/website-booking-ui.js && node --check live/finance-ui.js
       - run: node tests/website-unpriced-delete.cjs
       - run: PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -d fixture -v ON_ERROR_STOP=1 -f tests/website-unpriced-delete-fixture.sql
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python -m pip install --disable-pip-version-check playwright==1.51.0
+      - run: python tests/website-unpriced-remove-browser.py

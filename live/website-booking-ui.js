@@ -13,6 +13,11 @@ function financeState(l){
  }
  return {payment,settlement,locked};
 }
+function canDiscardUnpriced(c,lines,authorized){
+ if(!authorized||!c||!['website','booking_form_test'].includes(c.source)||!['new_request','client_contacted','provider_confirmed','doctor_confirmed'].includes(c.workflow_status)||!Number.isInteger(c.finance_revision)||c.finance_revision<0||c.client_paid||c.transport_client_paid||c.transport_provider_id)return false;
+ const zero=v=>v==null||((typeof v==='number'||typeof v==='bigint'||typeof v==='string'&&/^0(?:\.0+)?$/.test(v))&&Number(v)===0);
+ return ['total_amount','pawapp_amount','provider_amount','transport_total_amount','transport_pawapp_amount','transport_provider_amount','pawapp_received_from_provider','transport_pawapp_received_from_provider','main_paid_recorded','main_provider_paid','transport_paid_recorded','transport_provider_paid'].every(k=>zero(c[k]))&&(lines||[]).every(l=>!l.unknown&&!l.isPaid&&['total','paid','providerPaid','commissionReceived','ours','theirs'].every(k=>zero(l[k])));
+}
 function create(ctx){
  const {F,t,html,cash}=ctx;
  const W=root.PawWebsiteRequests;
@@ -141,5 +146,5 @@ function outstanding(c,lines){
  for(const l of lines||[]){if(l.total<=0n)continue;if(l.issues.length)issues.push('review');if(l.unknown||!l.isPaid)issues.push('payment');else if(l.action==='provider_paid'||l.action==='commission_received'||l.ours>0n||l.theirs>0n)issues.push('settlement');}
  return [...new Set(issues)];
 }
-const api={financeState,outstanding,create};if(typeof module==='object'&&module.exports)module.exports=api;else root.PawWebsiteBookingUI=api;
+const api={financeState,outstanding,create,canDiscardUnpriced};if(typeof module==='object'&&module.exports)module.exports=api;else root.PawWebsiteBookingUI=api;
 })(typeof window==='object'?window:globalThis);

@@ -1,0 +1,2 @@
+# CRM-WEB-DELETE-01
+User reports existing delete blocked by finance period check. Scope: admin-only operational removal of unpriced website requests via cancelled workflow, retain receipts, attachments, audit and financial rows. Guard 392521c9d5cd4ab500906646cc5f47404b1f4215 passed CI 51773564511. Separate SQL drafts for TEST and LIVE. No database deployment or production deletion. Next: wire existing button plus compact view; verify tests and TEST integration. Rollback: restore changed JS; revoke/drop new RPC only; do not automatically reopen cancelled cases.

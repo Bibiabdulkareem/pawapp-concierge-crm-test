@@ -7,9 +7,24 @@ permissions:
 jobs:
   guard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture_only
+          POSTGRES_DB: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - run: node --check website-booking-ui.js && node --check finance-ui.js && node --check live/website-booking-ui.js && node --check live/finance-ui.js
       - run: node tests/website-unpriced-delete.cjs
+      - run: PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -d fixture -v ON_ERROR_STOP=1 -f tests/website-unpriced-delete-fixture.sql

@@ -10,3 +10,13 @@ for(const dir of ['','live/']){
  assert.equal(ui.canDiscardUnpriced(c,[{total:0n,paid:1n}],true),false);
 }
 console.log('PASS unpriced removal guard');
+const fs=require('node:fs');
+for(const dir of ['','live/']){
+ const ui=require('../'+dir+'website-booking-ui.js'), W=require('../'+dir+'website-requests-core.js'),F=require('../'+dir+'finance-core.js');
+ const c={id:901,source:dir?'website':'booking_form_test',workflow_status:'new_request',finance_revision:1};
+ const ids=new Set(['901']),removed={...c,workflow_status:'cancelled'};
+ assert.equal(W.queue([c],ids).length,1);assert.equal(W.queue([removed],ids).length,0);assert.equal(ui.outstanding(removed,[]).length,0);assert.equal(W.calendarTarget(removed),null);assert.equal(F.project({cases:[removed],providers:[]}).summary.caseCount,0);
+ const a=fs.readFileSync(dir+'finance-ui.js','utf8'),b=fs.readFileSync(dir+'website-booking-ui.js','utf8');
+ assert.match(a,/canDiscard:canDiscardWebsite,discard:discardWebsite,afterDiscard:refreshDiscardedWebsite/);assert.match(a,/window\.deleteCaseFromOperations=async function/);assert.match(b,/pwDiscardRequest/);assert.match(b,/ctx\.discard\(c.id,c.finance_revision\)/);
+ console.log('PASS queue/calendar/financial projection and both buttons '+(dir||'TEST'));
+}

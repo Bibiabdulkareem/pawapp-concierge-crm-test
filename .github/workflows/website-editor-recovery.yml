@@ -1,0 +1,20 @@
+name: Offline website editor save recovery
+on:
+  push:
+    branches: ["qa/website-editor-save-recovery-20261227"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/website-editor-save-recovery-20261227'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check website-editor-test.js && node --check live/website-editor-live.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/website-editor-recovery-browser.py
+      - run: python tests/website-content-permissions-browser.py

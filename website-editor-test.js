@@ -105,14 +105,77 @@ function clinicPhoneIssue(required=false,focus=false){
  else{error?.remove();input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby');}
  return invalid;
 }
-let state,section='overview',groupId=null,tabs=[],record,images={},gallery=[],busy=false,conflicted=false,summaryStale=false
+let state,section='overview',groupId=null,tabs=[],record,images={},gallery=[],busy=false,conflicted=false,summaryStale=false,dirty=false,recoveryStored=false,recoveryConflict=null
 const style=`<style>:host{display:block;border:0;border-radius:24px;padding:0;width:min(1040px,96vw);max-width:96vw;height:90dvh;max-height:94dvh;color:#103663;background:#f3f8fe;font:15px/1.6 system-ui}:host::backdrop{background:#00193299}*{box-sizing:border-box}header,nav,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{background:#003f88;color:white;padding:16px;position:sticky;top:0;z-index:3}header strong{flex:1;font-size:19px}nav{padding:14px;background:white}button,a{border:0;cursor:pointer;font:bold 14px system-ui;text-decoration:none;color:#044483;background:#e6f1fd;padding:11px 14px;border-radius:22px}button.on{background:#06448c;color:white}button.gold{background:#ffe323}button:disabled{opacity:.55}main{padding:16px}article,form,aside{background:white;border:1px solid #d9e6f6;border-radius:17px;margin:10px 0;padding:16px;overflow-wrap:anywhere}article strong{flex:1}small{color:#45617f}h2,h3,p{margin:4px 0 12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}label{display:block;font-weight:600}input,textarea,select{border:1px solid #c5d7e7;border-radius:12px;padding:10px;width:100%;font:16px system-ui;color:#13395c}input[type=checkbox]{width:20px;height:20px;vertical-align:middle}textarea{min-height:110px}img{max-width:100%;max-height:190px;object-fit:contain}footer{position:sticky;bottom:0;padding:12px;background:#fff;border-top:1px solid #daeaf9}#msg{color:#7f3100;background:#fff5ca;padding:8px;position:sticky;top:72px;z-index:2}#msg:empty{display:none}aside{white-space:pre-wrap}main b{color:#00654d}:host{width:100%;max-width:none;height:auto;max-height:none;min-height:65vh;border-radius:16px;overflow:visible}header{border-radius:15px 15px 0 0}header strong{font-size:17px}header a,header button{font-size:12px;padding:9px 12px}.web-site-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;background:#e6f1fd;border-bottom:1px solid #d9e6f6;min-width:0}.web-site-link strong{font-size:14px}.web-site-link a{padding:0;border-radius:0;background:none;overflow-wrap:anywhere;min-width:0;max-width:100%;font-size:13px;text-decoration:underline}.grid>*,label,input,textarea,select{min-width:0;max-width:100%}.web-cover{grid-column:1/-1;min-width:0}.web-cover img{display:block;width:auto;max-width:100%;height:auto;max-height:280px;object-fit:contain;border-radius:12px;margin:10px 0}.web-cover img:not([src]){display:none}.web-image-hint{display:block;margin-top:6px;line-height:1.5}.web-intro{margin:3px 0 20px}.web-intro h2{font-size:24px;margin:0 0 8px}.web-intro p{color:#45617f}.web-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}.web-card{display:flex;flex-direction:column;align-items:flex-start;gap:7px;text-align:start;background:#fff;border:1px solid #d9e6f6;min-width:0;border-radius:16px;padding:18px;color:#103663;min-height:128px}.web-card:hover,.web-card:focus-visible{border-color:#06448c;outline:2px solid #bfd8f4;outline-offset:1px}.web-card strong{font-size:17px}.web-card small{font-weight:400;line-height:1.6}.web-icon{display:grid;place-items:center;width:34px;height:34px;background:#e6f1fd;color:#06448c;border-radius:10px;font-size:20px}.web-event-gallery,.web-event-icons{grid-column:1/-1;min-width:0;border:1px solid #d9e6f6;border-radius:14px;padding:14px}.web-event-gallery h3,.web-event-icons legend{font-weight:700;margin:0 0 8px}.web-gallery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));gap:10px;margin:12px 0}.web-gallery-item{min-width:0;border:1px solid #d9e6f6;border-radius:12px;padding:8px;background:#f3f8fe}.web-gallery-item img{width:100%;height:100px;object-fit:contain;display:block;background:white;border-radius:7px}.web-gallery-item .row{justify-content:center;margin-top:7px;gap:4px}.web-gallery-item button{padding:7px 8px;font-size:12px}.web-gallery-count{font-weight:700;color:#044483}.web-icon-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr));gap:8px}.web-icon-choice{display:flex;align-items:center;flex-direction:column;text-align:center;gap:5px;border:1px solid #c5d7e7;border-radius:12px;padding:9px;cursor:pointer;min-width:0;font-size:12px;line-height:1.35}.web-icon-choice input{width:auto;max-width:18px;margin:0}.web-icon-choice:has(input:checked){border:2px solid #06448c;background:#e6f1fd}.web-event-preview-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.web-event-preview-photos img{width:100%;height:130px;object-fit:contain;border-radius:10px;background:#f3f8fe}.web-clinic-pets{grid-column:1/-1;min-width:0;border:1px solid #c5d7e7;border-radius:14px;padding:12px}.web-clinic-pets legend{font-weight:700;padding:0 5px}.web-clinic-pets p{font-size:13px;color:#45617f;margin:3px 0 10px}.web-clinic-pet-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:8px}.web-clinic-pet-options label{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid #d9e6f6;border-radius:10px;min-height:44px}.web-clinic-pet-options label:has(input:checked){background:#e6f1fd;border-color:#06448c}.web-clinic-pet-options input{flex:0 0 20px;margin:0}.web-advanced{border-top:1px solid #d9e6f6;margin-top:18px;padding-top:12px}.web-advanced summary{cursor:pointer;font-weight:bold;padding:8px 0}.web-advanced[open] .grid{margin-top:10px}@media(max-width:500px){main{padding:12px}.web-grid{grid-template-columns:1fr;gap:8px}.web-card{min-height:0;padding:12px 14px;display:grid;grid-template-columns:36px minmax(0,1fr);column-gap:10px;row-gap:2px}.web-icon{grid-row:span 2}.web-card small{grid-column:2}header{padding:10px;position:relative}#msg{top:0}.web-intro h2{font-size:21px}footer{position:static}article,form,aside{padding:12px}}[data-action-feedback]{position:relative;flex:0 0 100%;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:4px 0 8px;background:#e5eefb;color:#183e79;padding:12px 14px;border:1px solid #b7cdea;border-radius:12px;font-weight:700;text-align:start;line-height:1.55;overflow-wrap:anywhere}[data-action-feedback][data-kind=success]{background:#e7f6ed;color:#155b32;border-color:#b6dec5}[data-action-feedback][data-kind=error]{background:#fff2db;color:#763b00;border-color:#ebc57f}[data-action-feedback]:empty,[data-gallery-message]:empty{display:none}[data-gallery-message]{color:#7f3100;background:#fff5ca;padding:9px;border-radius:8px;margin:6px 0}[data-field-error=phone]{display:block;color:#a52a2a;font-weight:600;margin-top:5px}</style>`
 const button=(a,t,c='')=>'<button type="button" class="'+c+'" data-act="'+esc(a)+'">'+esc(t)+'</button>'
-async function rpc(args){
+function assertEditorAccount(){
  if(window.PAWAPP_AUTH?.user?.id!==auth.user.id||window.PAWAPP_AUTH?.access?.role!==auth.access?.role||!websiteRoles.has(auth.access?.role))throw Error('role denied');
- const {data,error}=await auth.client.rpc('paw_test_editor',args)
- if(error)throw Error(error.message);return data
 }
+async function rpc(args){
+ assertEditorAccount();
+ let response=await auth.client.rpc('paw_test_editor',args);
+ // Retry only an explicit JWT rejection before database execution.
+ if(response.error&&response.status===401&&['PGRST301','PGRST303'].includes(response.error.code)&&typeof auth.client.auth?.refreshSession==='function'){
+  const result=await auth.client.auth.refreshSession();
+  assertEditorAccount();
+  if(result.error||result.data?.session?.user?.id!==auth.user.id)throw Object.assign(Error('verification required'),{status:401});
+  response=await auth.client.rpc('paw_test_editor',args);
+ }
+ if(response.error)throw Object.assign(Error(response.error.message||'request failed'),{code:response.error.code,status:response.status});
+ return response.data;
+}
+function safeEditorLink(value){
+ let raw=String(value??'').trim();
+ if(!raw)return '';
+ if(/[\s\\]/.test(raw))return null;
+ if(!/^https:\/\//i.test(raw)){
+  if(!/^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+(?:[/?#]|$)/.test(raw))return null;
+  raw='https://'+raw;
+ }
+ try{
+  const u=new URL(raw);
+  return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&/^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/.test(u.hostname)&&u.href.length<=4000?u.href:null;
+ }catch{return null;}
+}
+function normalizeEditorLinks(){
+ const field=section==='clinic'?'map':section==='event'?'url':null;
+ const input=field&&$('[name="'+field+'"]');if(!input)return true;
+ const link=safeEditorLink(input.value);
+ input.setCustomValidity(link===null?tr('أدخلي رابط https صحيح بدون مسافات.','Enter a valid HTTPS link without spaces.'):'');
+ if(link===null){input.scrollIntoView({block:'center'});input.reportValidity();return false;}
+ input.value=link;return true;
+}
+// Public clinic/event fields only. Same tab, account, environment and item. Never auto-save to server.
+const recoveryKey=()=>record&&['clinic','event'].includes(section)?['paw-site-editor-recovery-v1',auth.client.supabaseUrl,auth.user.id,section,record.id||'new'].map(encodeURIComponent).join(':'):null;
+function readRecovery(){
+ const key=recoveryKey();if(!key)return null;
+ try{
+  const cached=JSON.parse(sessionStorage.getItem(key)||'null');
+  if(!cached)return null;
+  if(!Number.isInteger(cached.rev)||!cached.draft||typeof cached.draft!=='object'||!Number.isFinite(cached.at)||Date.now()-cached.at>86400000){sessionStorage.removeItem(key);return null;}
+  return cached;
+ }catch{return null;}
+}
+function rememberDraft(uncertain=false){
+ const key=recoveryKey();if(!key||recoveryConflict||!$('form'))return null;
+ dirty=true;
+ const cached={rev:record.rev,at:Date.now(),uncertain:!!uncertain,draft:collect()};
+ try{sessionStorage.setItem(key,JSON.stringify(cached));recoveryStored=true;}
+ catch{recoveryStored=false;feedback(tr('تنبيه: تعذّر حفظ نسخة مؤقتة في المتصفح. لا تحدثي الصفحة قبل الحفظ أو نسخ التعديلات.','Temporary browser recovery is unavailable. Save or copy your edits before refreshing.'),'error');}
+ return cached;
+}
+function clearRecovery(key=recoveryKey()){
+ if(key){try{sessionStorage.removeItem(key)}catch{}}
+ dirty=false;recoveryStored=false;recoveryConflict=null;
+}
+function showRecoveryConflict(cached){
+ recoveryConflict=cached;conflicted=true;
+ for(const op of ['save','publish','hide']){const el=$('[data-act="'+op+'"]');if(el)el.disabled=true;}
+ feedback(tr('في تعديلات مؤقتة من نسخة مختلفة أو عملية لم تتأكد. راجعيها قبل أي حفظ جديد.','Recovered edits are from a different revision or an unconfirmed action. Review them before saving again.'),'error');
+ const foot=$('form footer');if(foot&&!$('[data-act="review-recovery"]'))foot.insertAdjacentHTML('beforeend',button('review-recovery',tr('عرض تعديلاتي المؤقتة','Review recovered edits'))+button('discard-recovery',tr('تجاهل النسخة المؤقتة','Discard recovered edits')));
+}
+window.addEventListener('beforeunload',e=>{if(dirty&&!recoveryStored){e.preventDefault();e.returnValue='';}});
+
 async function refresh(msg=''){
  const fresh=await rpc({op:'list'})
  if(!fresh||fresh.role!==auth.access?.role||!websiteRoles.has(fresh.role)||!Array.isArray(fresh.allowed))throw Error('role denied');
@@ -125,7 +188,7 @@ async function refresh(msg=''){
 }
 const title=id=>draftTitle(state.items.find(x=>x.id===id)?.draft)||id
 function list(){
- detachFeedback();conflicted=false;record=null
+ detachFeedback();conflicted=false;record=null;dirty=false;recoveryStored=false;recoveryConflict=null
  $('#msg').textContent='';
  const menu=$('nav');menu.hidden=section==='overview';menu.style.display=section==='overview'?'none':'flex';
  menu.innerHTML=section==='overview'?'':button('overview',tr('كل الأقسام',"All sections"))+(section!=='group'&&groupId?button('group:'+groupId,tr('رجوع للقسم',"Back to section")):'');
@@ -144,12 +207,15 @@ function list(){
 }
 function edit(x){
  detachFeedback();conflicted=false;record=x||{id:'',rev:0,draft:{}}
- const d=record.draft
+ dirty=false;recoveryStored=false;recoveryConflict=null;
+ const cached=readRecovery(),restorable=cached&&cached.rev===record.rev&&!cached.uncertain;
+ const d=restorable?cached.draft:record.draft;
  images={photo:d.photo||'',mobile:d.mobile||''};
  gallery=section==='event'&&Array.isArray(d.gallery)?[...new Set(d.gallery.filter(eventGalleryImage))].slice(0,EVENT_GALLERY_MAX):[]
  const fields=('nameAr nameEn '+(section==='settings'||section==='banner'?'':'storyAr storyEn ')+extra[section]+' rank start end').split(' ')
  function field(k){
  const val=esc(d[k]??''),n='name="'+k+'" ',label=names[k]+(section==='event'&&['date','storyAr','storyEn','venueAr','venueEn'].includes(k)?tr(' · مطلوب للنشر'," · Required to publish"):'')
+ if((section==='event'&&k==='url')||(section==='clinic'&&k==='map'))return '<label>'+ (k==='url'?tr('رابط الفعالية (إنستغرام أو رابط خارجي)','Event link (Instagram or external website)'):label)+'<input dir="ltr" name="'+k+'" type="text" inputmode="url" autocomplete="off" value="'+val+'" placeholder="https://..."><small>'+tr('الصقي الرابط ثم احفظي المسودة وانشريها عند اكتمال البيانات.','Paste the link, save the draft and publish when the details are complete.')+'</small></label>';
  if(k==='phone'&&section==='clinic')return '<label>'+label+'<input dir="ltr" name="phone" type="tel" inputmode="numeric" value="'+val+'"><small>'+tr('٨ أرقام بدون رمز الدولة','8 digits without country code')+'</small></label>';
  if(k==='pets')return '<fieldset class="web-clinic-pets" aria-describedby="clinic-pets-hint"><legend>'+label+tr(' · مطلوب للنشر</legend><p id="clinic-pets-hint">اختاري نوعًا واحدًا على الأقل من الحيوانات التي تستقبلها العيادة.</p><div class="web-clinic-pet-options">'," · Required to publish</legend><p id=\"clinic-pets-hint\">Select at least one animal type accepted by the clinic.</p><div class=\"web-clinic-pet-options\">")+[['Cat',tr('قطط',"Cats")],['Dog',tr('كلاب',"Dogs")],['Bird',tr('طيور',"Birds")],['Other',tr('حيوانات أخرى',"Other animals")]].map(([p,t])=>'<label><input type="checkbox" name="pets" value="'+p+'" '+(Array.isArray(d.pets)&&d.pets.includes(p)?'checked':'')+'><span>'+t+'</span></label>').join('')+'</div></fieldset>'
  if(k==='form')return '<label>'+label+'<select name="form" '+(x?'disabled':'')+'>'+state.items.filter(y=>y.kind==='service'&&y.id===y.draft.form&&(y.id!=='dog-licensing'||x?.id===y.id)).map(y=>'<option value="'+esc(y.id)+'" '+(y.id===d.form?'selected':'')+'>'+esc(draftTitle(y.draft))+'</option>').join('')+'</select></label>'
@@ -160,13 +226,15 @@ function edit(x){
  const type=['start','end'].includes(k)?'datetime-local':k==='date'?'date':k==='rank'?'number':['map','url','instagram','google','apple','tiktok'].includes(k)?'url':'text'
  return '<label>'+label+(k.startsWith('story')?'<textarea dir="auto" '+n+'>'+val+'</textarea>':'<input dir="auto" '+n+'type="'+type+'" value="'+(type==='datetime-local'?val.slice(0,16):val)+'" '+(k.startsWith('name')?'required':'')+'>')+'</label>'
  }
- const basics={clinic:'nameAr nameEn areaAr areaEn phone map pets photo book',service:'nameAr nameEn storyAr storyEn form price photo paused',banner:'nameAr nameEn photo mobile url',home:'nameAr nameEn storyAr storyEn photo',event:'nameAr nameEn storyAr storyEn date venueAr venueEn photo gallery icon',guide:'nameAr nameEn storyAr storyEn photo',pet:'nameAr nameEn storyAr storyEn price photo',lost:'nameAr nameEn storyAr storyEn case photo',partner:'nameAr nameEn storyAr storyEn photo url',settings:'nameAr nameEn phone whatsapp instagram tiktok apple google'}[section]?.split(' ')||['nameAr','nameEn'];
+ const basics={clinic:'nameAr nameEn areaAr areaEn phone map pets photo book',service:'nameAr nameEn storyAr storyEn form price photo paused',banner:'nameAr nameEn photo mobile url',home:'nameAr nameEn storyAr storyEn photo',event:'nameAr nameEn storyAr storyEn date venueAr venueEn url photo gallery icon',guide:'nameAr nameEn storyAr storyEn photo',pet:'nameAr nameEn storyAr storyEn price photo',lost:'nameAr nameEn storyAr storyEn case photo',partner:'nameAr nameEn storyAr storyEn photo url',settings:'nameAr nameEn phone whatsapp instagram tiktok apple google'}[section]?.split(' ')||['nameAr','nameEn'];
  const basicFields=fields.filter(k=>basics.includes(k)),moreFields=fields.filter(k=>!basics.includes(k));
  $('main').innerHTML='<div class="row">'+button('back',tr('رجوع للقائمة',"Back to list"))+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?tr('<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">',"<details class=\"web-advanced\"><summary>Additional options (optional)</summary><div class=\"grid\">")+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview',tr('معاينة المحتوى',"Preview content"))+button('save',tr('حفظ مسودة',"Save draft"),'on')+(websiteRoles.has(state.role)&&state.allowed.includes(section)&&record.id?button('publish',tr('نشر المحفوظ بالتست',"Publish saved draft on TEST"),'gold')+(record.published?button('hide',tr('إخفاء',"Hide")):''):'')+'</footer></form>'
  const notice=$('[data-action-feedback]');if(notice)$('form footer').prepend(notice);
  if(section==='event')renderGallery();
  $('form').onsubmit=e=>e.preventDefault()
- $('form').oninput=e=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;const field=e?.target?.name;if(field){const err=panel.querySelector('[data-field-error="'+field+'"]');if(err){err.remove();e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby')}if(field==='phone')clinicPhoneIssue();}}
+ $('form').oninput=e=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;const field=e?.target?.name;if(field){const err=panel.querySelector('[data-field-error="'+field+'"]');if(err){err.remove();e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby')}if(field==='phone')clinicPhoneIssue();if(['map','url'].includes(field))e.target.setCustomValidity('');}rememberDraft();}
+ if(restorable){dirty=true;recoveryStored=true;if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;feedback(tr('استرجعنا تعديلاتج المؤقتة من نفس التبويب. احفظي المسودة لتثبيتها بالسيرفر.','Recovered your unsaved edits from this tab. Save the draft to commit them to the server.'),'info');}
+ else if(cached)showRecoveryConflict(cached);
  scrollEditor()
 }
 function renderGallery(){
@@ -269,6 +337,18 @@ panel.addEventListener("click",async e=>{
  const [op,id]=action.split(':')
  busy=true
  try{
+ if(op==='review-recovery'){
+  if(!recoveryConflict)return;
+  const box=$('aside');box.hidden=false;box.textContent=Object.entries(recoveryConflict.draft).filter(([k])=>!['photo','mobile','gallery','icon'].includes(k)).map(([k,v])=>(names[k]||k)+' • '+String(v??'')).join('\n');
+  for(const src of [recoveryConflict.draft.photo,...(Array.isArray(recoveryConflict.draft.gallery)?recoveryConflict.draft.gallery:[])])if(typeof src==='string'&&src.length<=690000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(src)){const img=document.createElement('img');img.src=src;box.append(img)}
+  box.scrollIntoView({block:'center'});return;
+ }
+ if(op==='discard-recovery'){
+  if(!recoveryConflict||!confirm(tr('تجاهل التعديلات المؤقتة؟ تأكدي من القائمة أولاً.','Discard the recovered edits? Check the latest list first.')))return;
+  const latest=record.id?state.items.find(x=>x.id===record.id&&x.kind===section):null;
+  clearRecovery();edit(latest);return;
+ }
+ if(dirty&&!recoveryStored&&['close','reload','back','new','edit','overview','group'].includes(op)&&!confirm(tr('تعذّر حفظ النسخة المؤقتة. هل تريدين المغادرة بدون حفظ؟','Temporary recovery is unavailable. Leave without saving?')))return;
  if(op==='review-latest'){
   if(!conflicted||!record)return;
   if(!confirm(tr('فتح النسخة الأحدث يلغي التعديلات غير المحفوظة في النموذج. انسخيها أولاً. هل تريدين المتابعة؟','Opening the latest version discards unsaved form changes. Copy them first. Continue?')))return;
@@ -297,13 +377,20 @@ panel.addEventListener("click",async e=>{
  const d=collect(),box=$('aside');box.hidden=false;box.textContent=Object.entries(d).filter(([k,v])=>v&&!['photo','mobile','gallery','icon'].includes(k)).map(([k,v])=>names[k]+' • '+v).join('\n')
  for(const img of Object.values(images))if(img){const a=document.createElement('img');a.src=img;box.append(a)}
  if(section==='event'){
+  const link=safeEditorLink(d.url);
+  if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener noreferrer';a.textContent=tr('فتح رابط الفعالية','Open event link');box.append(document.createElement('p'),a);}
+  else if(link===null){const p=document.createElement('p');p.textContent=tr('رابط الفعالية غير صالح.','The event link is invalid.');box.append(p);}
   if(d.icon&&Object.hasOwn(eventIcons,d.icon)){const label=document.createElement('p');label.textContent=tr('أيقونة الفعالية: ',"Event icon: ")+iconTitle(d.icon);box.append(label)}
   if(gallery.length){const grid=document.createElement('div');grid.className='web-event-preview-photos';for(const [i,src] of gallery.entries()){const im=document.createElement('img');im.src=src;im.alt=tr('صورة ',"Image ")+(i+1);grid.append(im)}box.append(grid)}
  }
  box.scrollIntoView({block:'center'})
  }
  else if(['save','publish','hide'].includes(op)){
- if(op==='save'&&(clinicPhoneIssue(false,true)||!$('form').reportValidity()))return
+ if(op==='save'){
+  if(!normalizeEditorLinks()||clinicPhoneIssue(false,true)||!$('form').reportValidity())return;
+  rememberDraft();
+ }
+ if(op==='publish'&&dirty){feedback(tr('احفظي التعديلات أولاً ثم انشري النسخة المحفوظة.','Save your edits first, then publish the saved version.'),'error');return;}
  if(op==='publish'&&section==='event'){
   const missing=eventPublicationIssues(record.draft);if(missing.length){showEventPublicationIssues(missing);return;}
  }
@@ -314,7 +401,7 @@ panel.addEventListener("click",async e=>{
  if(op!=='save'&&!confirm(op==='publish'?tr('نشر النسخة المحفوظة على التست؟',"Publish the saved version on TEST?"):tr('إخفاء من موقع التست؟',"Hide from TEST website?")))return
  const pending={save:tr('جاري الحفظ…','Saving…'),publish:tr('جاري النشر…','Publishing…'),hide:tr('جاري الإخفاء…','Hiding…')}[op];
  const done={save:tr('تم حفظ المسودة','Saved draft'),publish:tr('تم النشر بالتست حسب فترة العرض','Published on TEST according to display dates'),hide:tr('تم الإخفاء','Hidden')}[op];
- const submitted=op==='save'?collect():{};
+ const submitted=op==='save'?collect():{},savedRecoveryKey=recoveryKey();
  const controls=Array.from($('form').querySelectorAll('input,textarea,select')).filter(x=>!x.disabled);
  controls.forEach(x=>x.disabled=true);
  feedback(pending,'info');
@@ -323,7 +410,8 @@ panel.addEventListener("click",async e=>{
  finally{controls.forEach(x=>x.disabled=false);}
  if(op==='save'){
   applySavedDraft(saved,submitted);
-  feedback(done,'success');
+  clearRecovery(savedRecoveryKey);
+  feedback(done+(section==='clinic'||section==='event'?tr(' · اضغطي نشر المحفوظ لتظهر التعديلات بالموقع.',' · Publish the saved draft to show the changes on the website.') :''),'success');
  }else{
   // The server committed the action; retain the new revision even if a subsequent list read fails.
   if(!saved||saved.id!==record.id||!Number.isInteger(saved.rev)||saved.rev<=record.rev)throw Error('unconfirmed_revision');
@@ -335,12 +423,16 @@ panel.addEventListener("click",async e=>{
  else if(op==='overview'){section='overview';groupId=null;list()}
  else if(op==='group'&&websiteGroups.some(g=>g.id===id&&g.tabs.some(t=>tabs.includes(t)))){groupId=id;section='group';list()}
  else if(labels[op]&&tabs.includes(op)){section=op;groupId=websiteGroups.find(g=>g.tabs.includes(op))?.id||null;if(summaryStale&&['audit','reports','orders'].includes(op))await refresh();else list()}
- }catch(err){
+  }catch(err){
+ if(op==='save'&&record&&!record.id&&['clinic','event'].includes(section)&&(err.message==='unconfirmed_revision'||err.status===0||err.status>=500||/fetch|network/i.test(err.message))){
+  // Creation may have committed even if the response was lost. Never create again blindly.
+  const cached=rememberDraft(true);if(cached){showRecoveryConflict(cached);return;}
+ }
  if(['save','publish','hide'].includes(op)&&['stale','unconfirmed_revision'].includes(err.message)){conflictNotice();return;}
  if(section==='event'&&err.message==='event_required'){feedback(tr('لم يتم النشر. استكملي الحقول المطلوبة.','Not published. Complete the required fields.'),'error');showEventPublicationIssues(eventPublicationIssues(record.draft));return;}
  if(['save','publish','hide'].includes(op)){
-  const messages={names:tr('أدخلي الاسم بالعربي والإنجليزي.','Enter both Arabic and English titles.'),phone:tr('رقم الهاتف لازم يكون ٨ أرقام.','Enter an 8-digit phone number.'),dates:tr('نهاية العرض لازم تكون بعد بدايته.','End time must be after start time.'),banner:tr('ارفعي صورة الديسكتوب وصورة الموبايل قبل النشر.','Upload desktop and mobile images before publishing.'),clinic:tr('استكملي المنطقة بالعربي والإنجليزي والهاتف وأنواع الحيوانات.','Complete both area names, phone and animal types.'),consent:tr('يلزم موافقة صاحب الطلب على النشر.','Publishing consent is required.'),'role denied':tr('ما عندج صلاحية لتنفيذ هالعملية.','You do not have permission for this action.'),'verification required':tr('يلزم تأكيد تسجيل الدخول.','Sign-in verification is required.')};
-  feedback((op==='save'?tr('لم يتم الحفظ. ','Not saved. '):op==='publish'?tr('لم يتم النشر. ','Not published. '):tr('لم يتم الإخفاء. ','Not hidden. '))+(messages[err.message]||tr('تعذّر تأكيد العملية. تعديلاتج موجودة بالنموذج؛ راجعي الاتصال والنسخة الأحدث قبل المحاولة.','Could not confirm the action. Your edits remain in the form; check the connection and latest version before retrying.')),'error');
+  const messages={names:tr('أدخلي الاسم بالعربي والإنجليزي.','Enter both Arabic and English titles.'),phone:tr('رقم الهاتف لازم يكون ٨ أرقام.','Enter an 8-digit phone number.'),dates:tr('نهاية العرض لازم تكون بعد بدايته.','End time must be after start time.'),banner:tr('ارفعي صورة الديسكتوب وصورة الموبايل قبل النشر.','Upload desktop and mobile images before publishing.'),clinic:tr('استكملي المنطقة بالعربي والإنجليزي والهاتف وأنواع الحيوانات.','Complete both area names, phone and animal types.'),consent:tr('يلزم موافقة صاحب الطلب على النشر.','Publishing consent is required.'),'role denied':tr('ما عندج صلاحية لتنفيذ هالعملية.','You do not have permission for this action.'),'verification required':tr('يلزم إعادة التحقق من تسجيل الدخول. تعديلاتج المؤقتة محفوظة في نفس التبويب إذا كانت الاستعادة متاحة.','Sign-in verification is required again. Your temporary edits stay in this tab when recovery is available.'),https:tr('رابط الموقع أو الخريطة غير صحيح. استخدمي رابط HTTPS.','The website or map link is invalid. Use HTTPS.'),image:tr('صيغة الصورة أو حجمها غير مناسب.','The image format or size is invalid.'),'invalid event gallery or icon':tr('راجعي صور وأيقونة الفعالية.','Check the event images and icon.'),field:tr('أحد الحقول غير مدعوم.','A field is not supported.'),text:tr('أحد النصوص أطول من الحد المسموح.','A text field exceeds its allowed length.'),rank:tr('ترتيب العرض يجب أن يكون رقماً صحيحاً من 0 إلى 9999.','Display order must be a whole number from 0 to 9999.')};
+  feedback((op==='save'?tr('لم يتم الحفظ. ','Not saved. '):op==='publish'?tr('لم يتم النشر. ','Not published. '):tr('لم يتم الإخفاء. ','Not hidden. '))+(messages[err.message]||(['PGRST301','PGRST303'].includes(err.code)?messages['verification required']:err.status===0||/fetch|network/i.test(err.message)?tr('تعذّر الاتصال بالسيرفر. لم يتم تأكيد الحفظ.','Could not connect to the server. Saving was not confirmed.'):tr('تعذّر تأكيد العملية. راجعي الاتصال والنسخة الأحدث قبل المحاولة.','Could not confirm the action. Check the connection and latest version before retrying.'))),'error');
  }else $('#msg').textContent=tr('تعذّر التنفيذ. حدّثي القائمة وحاولي مرة ثانية.','Action failed. Refresh the list and try again.');
  }finally{busy=false}
 })

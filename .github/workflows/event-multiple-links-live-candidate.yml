@@ -1,0 +1,43 @@
+name: Offline LIVE-shaped event links candidate
+on:
+  push:
+    branches: ["qa/live-event-multiple-links-20261228"]
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/live-event-multiple-links-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check live/website-editor-live.js
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install chromium --with-deps
+      - run: python tests/website-event-multiple-links-live-browser.py
+      - run: python tests/website-editor-recovery-browser.py
+      - run: python tests/website-content-permissions-browser.py
+  database:
+    if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'qa/live-event-multiple-links-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture_only
+          POSTGRES_DB: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -d fixture -v ON_ERROR_STOP=1 -f tests/website-event-links-live-fixture.sql

@@ -179,7 +179,7 @@ RESET ROLE;
 \echo PASS baseline rejected new field
 \ir ../release-notes/website-event-links-live-candidate.sql
 \ir ../release-notes/website-event-links-live-rollback-candidate.sql
-\ir ../release-notes/website-event-links-test.sql
+\ir ../release-notes/website-event-links-live-candidate.sql
 \echo PASS install, pre-use rollback and reinstall
 DO $test$ BEGIN
  IF has_function_privilege('anon','public.paw_live_editor(text,text,text,integer,jsonb)','EXECUTE') OR NOT has_function_privilege('authenticated','public.paw_live_editor(text,text,text,integer,jsonb)','EXECUTE') OR has_function_privilege('authenticated','paw_web.event_links_allowed(jsonb)','EXECUTE') OR NOT has_function_privilege('anon','public.paw_live_public_site()','EXECUTE') THEN RAISE EXCEPTION 'ACL regression';END IF;

@@ -1,0 +1,3 @@
+# WEB-EVENT-LINK-03 — multiple links per event
+2026-12-28. TEST-only feature branch feature/event-multiple-links-20261228; baseline ab9afa4d453c5c6d22d61197b0f5bb6c31f4080e; RED 2e94d792fdca70008a9e3ceac042244e7565aeea, CI 52313721082 job 161790491329: expected missing add-link button at 390 Arabic and 1280 English.
+Candidate editor: retain existing url as main link, add optional links array up to eight additional HTTPS links; dynamic add/remove, normalization, duplicate rejection, local recovery, preview and save/publish. No changes to LIVE source or database. Backend and website candidate required before actual deployment; do not deploy editor alone. Browser and regression results pending.

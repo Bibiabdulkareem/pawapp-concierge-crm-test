@@ -20,4 +20,4 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f tests/website-request-email-outbox-fixture.sql
+      - run: PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v candidate=1 -f tests/website-request-email-outbox-fixture.sql

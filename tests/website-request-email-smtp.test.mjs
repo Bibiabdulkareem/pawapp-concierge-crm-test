@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sendNotice, makeNotice, authorizedProbe} from '../supabase/functions/website-test-email-probe/smtp.mjs';
+import {sendNotice, makeNotice, authorizedProbe, authorizedTestToken} from '../supabase/functions/website-test-email-probe/smtp.mjs';
 const from='no-reply@pawapp.net', to='owner@example.invalid';
 function fake(rejectAt=''){
  const responses=['220 test ESMTP\r\n','250-test\r\n250 AUTH PLAIN\r\n','235 ok\r\n','250 ok\r\n',rejectAt==='rcpt'?'550 refused\r\n':'250 ok\r\n','354 start\r\n','250 accepted\r\n'];
@@ -24,4 +24,12 @@ test('rejected recipient cannot receive DATA',async()=>{
 test('invalid recipient or injected header is rejected',async()=>{
  const c=fake();await assert.rejects(sendNotice(c,'fixturepassword','a@example.invalid\r\nBcc: other@example.invalid',makeNotice({test:true,reference:'WEB-TEST-1',requestedAt:'2026-12-29T12:00:00Z'})),/invalid_recipient/);
  assert.equal(c.writes.length,0);
+});
+
+test('dedicated test token is independent of database keys and fails closed',()=>{
+ const t='fixture-only-long-random-test-token-123456';
+ assert.equal(authorizedTestToken(t,t),true);
+ for(const a of [null,'','wrong',' '+t,t+'x'])assert.equal(authorizedTestToken(a,t),false);
+ assert.equal(authorizedTestToken('short','short'),false);
+ assert.equal(authorizedTestToken(t,undefined),false);
 });

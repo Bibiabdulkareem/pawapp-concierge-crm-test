@@ -137,13 +137,27 @@ function safeEditorLink(value){
   return u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&/^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/.test(u.hostname)&&u.href.length<=4000?u.href:null;
  }catch{return null;}
 }
+const EVENT_EXTRA_LINK_MAX=8;
+function extraEventLinkRow(value=''){
+ return '<div class="web-event-link-row" style="margin:10px 0"><label>'+tr('رابط إضافي','Additional link')+'<input dir="ltr" name="event_extra_url" type="text" inputmode="url" autocomplete="off" maxlength="4000" value="'+esc(value)+'" placeholder="https://..."></label>'+button('event-link-remove',tr('حذف الرابط','Remove link'))+'</div>';
+}
+function updateEventLinkLimit(){
+ const add=$('[data-act="event-link-add"]');if(add)add.disabled=panel.querySelectorAll('[name="event_extra_url"]').length>=EVENT_EXTRA_LINK_MAX;
+}
 function normalizeEditorLinks(){
  const field=section==='clinic'?'map':section==='event'?'url':null;
  const input=field&&$('[name="'+field+'"]');if(!input)return true;
- const link=safeEditorLink(input.value);
- input.setCustomValidity(link===null?tr('أدخلي رابط https صحيح بدون مسافات.','Enter a valid HTTPS link without spaces.'):'');
- if(link===null){input.scrollIntoView({block:'center'});input.reportValidity();return false;}
- input.value=link;return true;
+ const inputs=[input,...(section==='event'?panel.querySelectorAll('[name="event_extra_url"]'):[])],seen=new Set();
+ for(const el of inputs)el.setCustomValidity('');
+ for(const el of inputs){
+  const link=safeEditorLink(el.value),duplicate=!!link&&seen.has(link);
+  if(link===null||duplicate){
+   el.setCustomValidity(duplicate?tr('هذا الرابط مضاف من قبل.','This link is already added.'):tr('أدخلي رابط https صحيح بدون مسافات.','Enter a valid HTTPS link without spaces.'));
+   el.scrollIntoView({block:'center'});el.reportValidity();return false;
+  }
+  el.value=link;if(link)seen.add(link);
+ }
+ return true;
 }
 // Public clinic/event fields only. Same tab, account, environment and item. Never auto-save to server.
 const recoveryKey=()=>record&&['clinic','event'].includes(section)?['paw-site-editor-recovery-v1',auth.client.supabaseUrl,auth.user.id,section,record.id||'new'].map(encodeURIComponent).join(':'):null;
@@ -215,7 +229,8 @@ function edit(x){
  const fields=('nameAr nameEn '+(section==='settings'||section==='banner'?'':'storyAr storyEn ')+extra[section]+' rank start end').split(' ')
  function field(k){
  const val=esc(d[k]??''),n='name="'+k+'" ',label=names[k]+(section==='event'&&['date','storyAr','storyEn','venueAr','venueEn'].includes(k)?tr(' · مطلوب للنشر'," · Required to publish"):'')
- if((section==='event'&&k==='url')||(section==='clinic'&&k==='map'))return '<label>'+ (k==='url'?tr('رابط الفعالية (إنستغرام أو رابط خارجي)','Event link (Instagram or external website)'):label)+'<input dir="ltr" name="'+k+'" type="text" inputmode="url" autocomplete="off" value="'+val+'" placeholder="https://..."><small>'+tr('الصقي الرابط ثم احفظي المسودة وانشريها عند اكتمال البيانات.','Paste the link, save the draft and publish when the details are complete.')+'</small></label>';
+ if(section==='event'&&k==='url')return '<section class="web-event-links" style="grid-column:1/-1"><h3>'+tr('روابط الفعالية','Event links')+'</h3><label>'+tr('الرابط الرئيسي','Main link')+'<input dir="ltr" name="url" type="text" inputmode="url" autocomplete="off" maxlength="4000" value="'+val+'" placeholder="https://..."></label><div data-event-extra-links>'+(Array.isArray(d.links)?d.links.slice(0,EVENT_EXTRA_LINK_MAX).map(v=>extraEventLinkRow(v)).join(''):'')+'</div>'+button('event-link-add',tr('+ إضافة رابط','+ Add link'),'on')+'<small style="display:block;margin-top:8px">'+tr('أضيفي روابط التسجيل والتغطية والمواقع الأخرى (حتى ٩ روابط إجمالاً). ثم احفظي المسودة وانشريها.','Add registration, highlights or website links (up to 9 total), then save and publish the draft.')+'</small></section>';
+ if(section==='clinic'&&k==='map')return '<label>'+label+'<input dir="ltr" name="'+k+'" type="text" inputmode="url" autocomplete="off" value="'+val+'" placeholder="https://..."><small>'+tr('الصقي الرابط ثم احفظي المسودة وانشريها عند اكتمال البيانات.','Paste the link, save the draft and publish when the details are complete.')+'</small></label>';
  if(k==='phone'&&section==='clinic')return '<label>'+label+'<input dir="ltr" name="phone" type="tel" inputmode="numeric" value="'+val+'"><small>'+tr('٨ أرقام بدون رمز الدولة','8 digits without country code')+'</small></label>';
  if(k==='pets')return '<fieldset class="web-clinic-pets" aria-describedby="clinic-pets-hint"><legend>'+label+tr(' · مطلوب للنشر</legend><p id="clinic-pets-hint">اختاري نوعًا واحدًا على الأقل من الحيوانات التي تستقبلها العيادة.</p><div class="web-clinic-pet-options">'," · Required to publish</legend><p id=\"clinic-pets-hint\">Select at least one animal type accepted by the clinic.</p><div class=\"web-clinic-pet-options\">")+[['Cat',tr('قطط',"Cats")],['Dog',tr('كلاب',"Dogs")],['Bird',tr('طيور',"Birds")],['Other',tr('حيوانات أخرى',"Other animals")]].map(([p,t])=>'<label><input type="checkbox" name="pets" value="'+p+'" '+(Array.isArray(d.pets)&&d.pets.includes(p)?'checked':'')+'><span>'+t+'</span></label>').join('')+'</div></fieldset>'
  if(k==='form')return '<label>'+label+'<select name="form" '+(x?'disabled':'')+'>'+state.items.filter(y=>y.kind==='service'&&y.id===y.draft.form&&(y.id!=='dog-licensing'||x?.id===y.id)).map(y=>'<option value="'+esc(y.id)+'" '+(y.id===d.form?'selected':'')+'>'+esc(draftTitle(y.draft))+'</option>').join('')+'</select></label>'
@@ -230,9 +245,9 @@ function edit(x){
  const basicFields=fields.filter(k=>basics.includes(k)),moreFields=fields.filter(k=>!basics.includes(k));
  $('main').innerHTML='<div class="row">'+button('back',tr('رجوع للقائمة',"Back to list"))+'<h2>'+labels[section]+'</h2></div><form><div class="grid">'+basicFields.map(field).join('')+'</div>'+(moreFields.length?tr('<details class="web-advanced"><summary>خيارات إضافية (اختياري)</summary><div class="grid">',"<details class=\"web-advanced\"><summary>Additional options (optional)</summary><div class=\"grid\">")+moreFields.map(field).join('')+'</div></details>':'')+'<aside hidden></aside><footer class="row">'+button('preview',tr('معاينة المحتوى',"Preview content"))+button('save',tr('حفظ مسودة',"Save draft"),'on')+(websiteRoles.has(state.role)&&state.allowed.includes(section)&&record.id?button('publish',tr('نشر المحفوظ بالتست',"Publish saved draft on TEST"),'gold')+(record.published?button('hide',tr('إخفاء',"Hide")):''):'')+'</footer></form>'
  const notice=$('[data-action-feedback]');if(notice)$('form footer').prepend(notice);
- if(section==='event')renderGallery();
+ if(section==='event'){renderGallery();updateEventLinkLimit();}
  $('form').onsubmit=e=>e.preventDefault()
- $('form').oninput=e=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;const field=e?.target?.name;if(field){const err=panel.querySelector('[data-field-error="'+field+'"]');if(err){err.remove();e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby')}if(field==='phone')clinicPhoneIssue();if(['map','url'].includes(field))e.target.setCustomValidity('');}rememberDraft();}
+ $('form').oninput=e=>{if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;const field=e?.target?.name;if(field){const err=panel.querySelector('[data-field-error="'+field+'"]');if(err){err.remove();e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby')}if(field==='phone')clinicPhoneIssue();if(['map','url','event_extra_url'].includes(field))e.target.setCustomValidity('');}rememberDraft();}
  if(restorable){dirty=true;recoveryStored=true;if($('[data-act=publish]'))$('[data-act=publish]').disabled=true;feedback(tr('استرجعنا تعديلاتج المؤقتة من نفس التبويب. احفظي المسودة لتثبيتها بالسيرفر.','Recovered your unsaved edits from this tab. Save the draft to commit them to the server.'),'info');}
  else if(cached)showRecoveryConflict(cached);
  scrollEditor()
@@ -288,7 +303,7 @@ function clinicPublicationIssues(d){
 function collect(){
  const f=new FormData($('form')),d=Object.fromEntries(f)
  if(section==='clinic')d.pets=f.getAll('pets')
- if(section==='event'){d.gallery=gallery.slice();if(!Object.hasOwn(eventIcons,d.icon||''))delete d.icon;}
+ if(section==='event'){d.gallery=gallery.slice();d.links=f.getAll('event_extra_url').map(x=>String(x).trim()).filter(Boolean);delete d.event_extra_url;if(!Object.hasOwn(eventIcons,d.icon||''))delete d.icon;}
  if(section==='service'&&record.id)d.form=record.draft.form
  for(const k of ['photo','mobile'])if(images[k])d[k]=images[k]
  for(const k of ['start','end'])if(d[k])d[k]+='+03:00'
@@ -368,18 +383,29 @@ panel.addEventListener("click",async e=>{
  else if(op==='edit')edit(state.items.find(x=>x.id===id))
  else if(op==='case'){await window.loadData();navPage.close();window.openCaseDetails(+id)}
  else if(op==='remove'){images[id]='';$('#'+id).removeAttribute('src');$('form').oninput()}
+ else if(op==='event-link-add'&&section==='event'){
+  if(conflicted||panel.querySelectorAll('[name="event_extra_url"]').length>=EVENT_EXTRA_LINK_MAX)return;
+  $('[data-event-extra-links]').insertAdjacentHTML('beforeend',extraEventLinkRow());
+  updateEventLinkLimit();$('form').oninput();$('[data-event-extra-links]').lastElementChild.querySelector('input').focus();
+ }
+ else if(op==='event-link-remove'&&section==='event'){
+  if(conflicted)return;
+  e.target.closest('.web-event-link-row')?.remove();updateEventLinkLimit();$('form').oninput();
+ }
  else if(['gallery-remove','gallery-up','gallery-down'].includes(op)&&section==='event'){
   const i=Number(id);if(!Number.isInteger(i)||i<0||i>=gallery.length)return;
   if(op==='gallery-remove')gallery.splice(i,1);else{const j=i+(op==='gallery-up'?-1:1);if(j>=0&&j<gallery.length)[gallery[i],gallery[j]]=[gallery[j],gallery[i]];}
   renderGallery();$('form').oninput();
  }
  else if(op==='preview'){
- const d=collect(),box=$('aside');box.hidden=false;box.textContent=Object.entries(d).filter(([k,v])=>v&&!['photo','mobile','gallery','icon'].includes(k)).map(([k,v])=>names[k]+' • '+v).join('\n')
+ const d=collect(),box=$('aside');box.hidden=false;box.textContent=Object.entries(d).filter(([k,v])=>v&&!['photo','mobile','gallery','icon','links'].includes(k)).map(([k,v])=>names[k]+' • '+v).join('\n')
  for(const img of Object.values(images))if(img){const a=document.createElement('img');a.src=img;box.append(a)}
  if(section==='event'){
-  const link=safeEditorLink(d.url);
-  if(link){const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener noreferrer';a.textContent=tr('فتح رابط الفعالية','Open event link');box.append(document.createElement('p'),a);}
-  else if(link===null){const p=document.createElement('p');p.textContent=tr('رابط الفعالية غير صالح.','The event link is invalid.');box.append(p);}
+  const links=[d.url,...d.links].map(safeEditorLink);
+  for(const [index,link] of [...new Set(links.filter(Boolean))].entries()){
+   const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener noreferrer';a.textContent=tr('فتح رابط الفعالية ','Open event link ')+(index+1);box.append(document.createElement('p'),a);
+  }
+  if(links.includes(null)){const p=document.createElement('p');p.textContent=tr('أحد روابط الفعالية غير صالح.','An event link is invalid.');box.append(p);}
   if(d.icon&&Object.hasOwn(eventIcons,d.icon)){const label=document.createElement('p');label.textContent=tr('أيقونة الفعالية: ',"Event icon: ")+iconTitle(d.icon);box.append(label)}
   if(gallery.length){const grid=document.createElement('div');grid.className='web-event-preview-photos';for(const [i,src] of gallery.entries()){const im=document.createElement('img');im.src=src;im.alt=tr('صورة ',"Image ")+(i+1);grid.append(im)}box.append(grid)}
  }

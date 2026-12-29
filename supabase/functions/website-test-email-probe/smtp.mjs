@@ -45,3 +45,8 @@ export async function sendNotice(conn,password,to,notice){
  try{await write('QUIT\r\n')}catch{}
  return 'accepted';
 }
+
+export function authorizedTestToken(provided,configured){
+ if(typeof configured!=='string'||configured.length<32||configured.length>128||!/^[!-~]+$/.test(configured)||typeof provided!=='string'||provided.length!==configured.length)return false;
+ let diff=0;for(let i=0;i<configured.length;i++)diff|=provided.charCodeAt(i)^configured.charCodeAt(i);return diff===0;
+}

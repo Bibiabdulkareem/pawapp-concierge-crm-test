@@ -1,11 +1,11 @@
-import { authorizedProbe, makeNotice, sendNotice } from './smtp.mjs';
+import { authorizedTestToken, makeNotice, sendNotice } from './smtp.mjs';
 const TEST_PROJECT='https://fccvnotgsmxirhztveai.supabase.co';
 const TEST_RECIPIENT='bibi@pawapp.net';
 function json(status:number,body:Record<string,unknown>){return new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})}
 Deno.serve(async(req)=>{
  if(req.method!=='POST')return json(405,{ok:false,error:'method'});
  if(Deno.env.get('SUPABASE_URL')!==TEST_PROJECT)return json(403,{ok:false,error:'test_environment_required'});
- if(!authorizedProbe(req.headers.get('authorization'),Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')))return json(403,{ok:false,error:'forbidden'});
+ if(!authorizedTestToken(req.headers.get('x-pawapp-probe'),Deno.env.get('PAWAPP_NOTIFY_TEST_TOKEN')))return json(403,{ok:false,error:'forbidden'});
  const password=(Deno.env.get('PAWAPP_NOTIFY_SMTP_PASSWORD')||'').replace(/\s/g,'');
  if(!password)return json(503,{ok:false,error:'missing_notification_secret'});
  let conn:Deno.TlsConn|undefined;let expired=false;

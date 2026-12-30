@@ -50,3 +50,11 @@ export function authorizedTestToken(provided,configured){
  if(typeof configured!=='string'||configured.length<32||configured.length>128||!/^[!-~]+$/.test(configured)||typeof provided!=='string'||provided.length!==configured.length)return false;
  let diff=0;for(let i=0;i<configured.length;i++)diff|=provided.charCodeAt(i)^configured.charCodeAt(i);return diff===0;
 }
+
+export function authorizedDashboardKey(provided,configured){
+ if(typeof provided!=='string'||!provided.startsWith('sb_secret_')||provided.length>512||typeof configured!=='string')return false;
+ let keys;try{keys=JSON.parse(configured)}catch{return false}
+ if(!keys||Array.isArray(keys)||typeof keys!=='object'||!Object.hasOwn(keys,'default'))return false;
+ const key=keys.default;if(typeof key!=='string'||!key.startsWith('sb_secret_')||key.length<24||key.length!==provided.length)return false;
+ let diff=0;for(let i=0;i<key.length;i++)diff|=key.charCodeAt(i)^provided.charCodeAt(i);return diff===0;
+}

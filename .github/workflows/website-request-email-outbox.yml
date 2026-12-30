@@ -23,7 +23,7 @@ jobs:
       - run: PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -v candidate=1 -v delivery=1 -f tests/website-request-email-outbox-fixture.sql -f tests/website-request-email-delivery-fixture.sql
       - run: |
           PGPASSWORD=fixture_only createdb -h 127.0.0.1 -U postgres email_polling
-          PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -d email_polling -v ON_ERROR_STOP=1 -f tests/website-request-email-polling-fixture.sql
+          PGPASSWORD=fixture_only psql -h 127.0.0.1 -U postgres -d email_polling -v ON_ERROR_STOP=1 -v polling=1 -f tests/website-request-email-polling-fixture.sql
   smtp:
     if: github.repository == 'Bibiabdulkareem/pawapp-concierge-crm-test' && github.ref_name == 'test/website-request-email-alerts-20261229'
     runs-on: ubuntu-24.04

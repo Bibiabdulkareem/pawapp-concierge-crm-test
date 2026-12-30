@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {processOne, classifyFailure} from '../supabase/functions/website-test-email-worker/worker.mjs';
+const job={case_id:'101',recipient_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',lease:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',requested_at:'2026-12-30T11:00:00Z'};
+test('empty queue does not send or acknowledge',async()=>{let calls=0;assert.equal(await processOne({claim:async()=>null,deliver:async()=>{calls++},ack:async()=>{calls++}}),'idle');assert.equal(calls,0)});
+test('accepted email is acknowledged once with original lease',async()=>{let sent=0;const a=[];assert.equal(await processOne({claim:async()=>job,deliver:async j=>{assert.deepEqual(j,job);sent++;return 'accepted'},ack:async(j,o)=>{a.push([j,o]);return true}}),'accepted');assert.equal(sent,1);assert.deepEqual(a,[[job,'accepted']])});
+test('definite temporary refusal retries, permanent refusal fails, unknown delivery stays uncertain',async()=>{for(const [message,want] of [['smtp_rcpt_450','retry'],['smtp_auth_535','failed'],['smtp_accept_451','retry'],['smtp_accept_550','failed'],['smtp_timeout','uncertain'],['smtp_closed','uncertain'],['smtp_connect_failed','retry']]){assert.equal(classifyFailure(new Error(message)),want);let result;assert.equal(await processOne({claim:async()=>job,deliver:async()=>{throw Error(message)},ack:async(_,o)=>{result=o;return true}}),want);assert.equal(result,want)}});
+test('failed acknowledgement cannot be represented as success or trigger resend',async()=>{let calls=0;assert.equal(await processOne({claim:async()=>job,deliver:async()=>{calls++;return 'accepted'},ack:async()=>false}),'ack_unconfirmed');assert.equal(calls,1)});
+test('claim error stops before SMTP',async()=>{let calls=0;await assert.rejects(processOne({claim:async()=>{throw Error('forbidden')},deliver:async()=>{calls++},ack:async()=>true}),/forbidden/);assert.equal(calls,0)});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sendNotice, makeNotice, authorizedProbe, authorizedTestToken} from '../supabase/functions/website-test-email-probe/smtp.mjs';
+import {sendNotice, makeNotice, authorizedProbe, authorizedTestToken, authorizedDashboardKey} from '../supabase/functions/website-test-email-probe/smtp.mjs';
 const from='no-reply@pawapp.net', to='owner@example.invalid';
 function fake(rejectAt=''){
  const responses=['220 test ESMTP\r\n','250-test\r\n250 AUTH PLAIN\r\n','235 ok\r\n','250 ok\r\n',rejectAt==='rcpt'?'550 refused\r\n':'250 ok\r\n','354 start\r\n','250 accepted\r\n'];
@@ -32,4 +32,11 @@ test('dedicated test token is independent of database keys and fails closed',()=
  for(const a of [null,'','wrong',' '+t,t+'x'])assert.equal(authorizedTestToken(a,t),false);
  assert.equal(authorizedTestToken('short','short'),false);
  assert.equal(authorizedTestToken(t,undefined),false);
+});
+
+test('dashboard probe accepts only the configured TEST default secret API key',()=>{
+ const key='sb_secret_fixture_only_not_a_real_key';const keys=JSON.stringify({default:key,other:'sb_secret_other_fixture'});
+ assert.equal(authorizedDashboardKey(key,keys),true);
+ for(const a of [null,'','sb_publishable_fixture','sb_secret_other_fixture',key+'x'])assert.equal(authorizedDashboardKey(a,keys),false);
+ for(const v of [undefined,'invalid-json','{}','null','[]',JSON.stringify({default:'not-secret'})])assert.equal(authorizedDashboardKey(key,v),false);
 });

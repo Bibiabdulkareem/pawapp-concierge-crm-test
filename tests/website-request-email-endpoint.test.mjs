@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handleTestRequest } from '../supabase/functions/website-test-email-worker/endpoint.mjs';
+const project='https://fccvnotgsmxirhztveai.supabase.co';
+const token='fixture-only-long-worker-token-not-a-secret';
+const job={case_id:'101',recipient_id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',lease:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',requested_at:'2026-12-30T12:00:00Z'};
+const request=(t=token,method='POST')=>new Request('https://fixture.invalid',{method,headers:{'x-pawapp-worker':t}});
+test('rejects wrong environment, missing token and non-POST without RPC or delivery',async()=>{let calls=0;const deps={project,claim:async()=>{calls++},deliver:async()=>{calls++},ack:async()=>{calls++}};for(const [r,d,code] of [[request(),{...deps,project:'https://other.invalid'},403],[request('short'),deps,403],[request(token,'GET'),deps,405]])assert.equal((await handleTestRequest(r,d)).status,code);assert.equal(calls,0)});
+test('bad worker credential never sends',async()=>{let calls=0;const res=await handleTestRequest(request(),{project,claim:async(t)=>{assert.equal(t,token);throw Error('forbidden')},deliver:async()=>{calls++},ack:async()=>{calls++}});assert.equal(res.status,403);assert.equal(calls,0)});
+test('authorized claim sends to fixed TEST owner only and acknowledges the same job',async()=>{let sent=0;const res=await handleTestRequest(request(),{project,claim:async(t)=>{assert.equal(t,token);return {...job,email:'other@fixture.invalid'}},deliver:async(j,to)=>{assert.equal(j.case_id,'101');assert.equal(to,'bibi@pawapp.net');sent++;return 'accepted'},ack:async(t,j,o)=>{assert.equal(t,token);assert.equal(j.lease,job.lease);assert.equal(o,'accepted');return true}});assert.equal(res.status,200);assert.equal((await res.json()).status,'accepted');assert.equal(sent,1)});
+test('empty authorized claim sends nothing',async()=>{let sent=0;const res=await handleTestRequest(request(),{project,claim:async()=>null,deliver:async()=>{sent++},ack:async()=>{sent++}});assert.equal((await res.json()).status,'idle');assert.equal(sent,0)});

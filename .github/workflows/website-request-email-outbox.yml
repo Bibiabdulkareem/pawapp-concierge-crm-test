@@ -29,4 +29,4 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: node --test tests/website-request-email-smtp.test.mjs tests/website-request-email-worker.test.mjs
+      - run: node --test tests/website-request-email-smtp.test.mjs tests/website-request-email-worker.test.mjs tests/website-request-email-endpoint.test.mjs

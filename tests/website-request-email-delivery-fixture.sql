@@ -25,12 +25,16 @@ BEGIN
  UPDATE paw_webtest.request_email_outbox SET next_attempt_at=now()-interval '1 second' WHERE case_id=cid AND recipient_id=uid;
  k:=public.paw_test_request_email_claim(t);
  IF k IS NULL OR k->>'lease'=lease::text THEN RAISE EXCEPTION 'retry lease invalid'; END IF;
- IF NOT public.paw_test_request_email_ack(t,cid,uid,(k->>'lease')::uuid,'accepted') OR public.paw_test_request_email_ack(t,cid,uid,(k->>'lease')::uuid,'accepted') THEN RAISE EXCEPTION 'duplicate ack'; END IF;
+ IF NOT public.paw_test_request_email_ack(t,cid,uid,(k->>'lease')::uuid,'accepted') THEN RAISE EXCEPTION 'accept ack failed'; END IF;
+ IF public.paw_test_request_email_ack(t,cid,uid,(k->>'lease')::uuid,'accepted') THEN RAISE EXCEPTION 'duplicate ack'; END IF;
  IF (SELECT count(*) FROM paw_webtest.request_email_outbox WHERE status='sent')<>1 OR (SELECT count(*) FROM paw_webtest.request_email_outbox WHERE status='cancelled')<>2 THEN RAISE EXCEPTION 'test target isolation failed'; END IF;
  INSERT INTO paw_webtest.inbox VALUES(104,'test',now());
  j:=public.paw_test_request_email_claim(t);
+ IF j IS NULL OR j->>'case_id'<>'104' OR j->>'recipient_id'<>uid::text THEN RAISE EXCEPTION 'expected leased case 104'; END IF;
  UPDATE paw_webtest.request_email_outbox SET lease_until=now()-interval '1 second' WHERE case_id=104 AND recipient_id=uid;
- IF public.paw_test_request_email_claim(t) IS NOT NULL OR (SELECT status FROM paw_webtest.request_email_outbox WHERE case_id=104 AND recipient_id=uid)<>'uncertain' THEN RAISE EXCEPTION 'expired send retried unsafely'; END IF;
+ j:=public.paw_test_request_email_claim(t);
+ IF j IS NOT NULL THEN RAISE EXCEPTION 'expired send retried unsafely'; END IF;
+ IF (SELECT status FROM paw_webtest.request_email_outbox WHERE case_id=104 AND recipient_id=uid) IS DISTINCT FROM 'uncertain' THEN RAISE EXCEPTION 'expired send state not uncertain'; END IF;
  INSERT INTO paw_webtest.inbox VALUES(105,'test',now());
  UPDATE public.test_employee_access SET is_active=false WHERE auth_user_id=uid;
  IF public.paw_test_request_email_claim(t) IS NOT NULL THEN RAISE EXCEPTION 'inactive account received claim'; END IF;

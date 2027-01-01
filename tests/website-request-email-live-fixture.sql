@@ -45,7 +45,8 @@ INSERT INTO public.test_employees VALUES(md5('employee7')::uuid,'Other marketing
 INSERT INTO public.test_employee_access VALUES(md5('employee7')::uuid,md5('7')::uuid,'other-marketing@example.invalid','marketing_manager',true);
 INSERT INTO paw_web.inbox VALUES(102,'new',clock_timestamp());
 DO $$ BEGIN
- IF paw_web.discover_request_email()<>4 OR NOT EXISTS(SELECT 1 FROM paw_web.request_email_outbox WHERE case_id=102 AND recipient_id=md5('7')::uuid) THEN RAISE EXCEPTION 'marketing incorrectly excluded'; END IF;
+ IF paw_web.discover_request_email()<>4 THEN RAISE EXCEPTION 'expected four eligible accounts after roster change'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM paw_web.request_email_outbox WHERE case_id=102 AND recipient_id=md5('7')::uuid) THEN RAISE EXCEPTION 'marketing incorrectly excluded'; END IF;
 END $$;
 UPDATE paw_web.request_email_activation SET enabled=false;
 DO $$ BEGIN IF public.paw_live_request_email_claim('fixture-only-live-worker-token-not-real') IS NOT NULL THEN RAISE EXCEPTION 'disabled worker claimed'; END IF; END $$;
